@@ -8,6 +8,18 @@
 
 No account or sign-in needed. Just download and install.
 
+## New in 1.4.17
+- **ASIO on Windows.** If your audio interface has its own ASIO driver (Focusrite, Audient, MOTU, Steinberg and the like), Ember Amp switches to it on launch and picks a small buffer, for around 5 ms of delay. Switch modes in Audio Settings any time and Ember Amp keeps your choice.
+
+## New in 1.4.16
+- **Crunch has real grit now.** The Crunch amp breaks up like a cranked British stack: more mid bark, tighter lows and more power-amp grind. Your presets keep their old volume.
+- **Leads sound smoother.** The Solo amp keeps its singing sustain with less fizz and bite up top, and every lead preset got a touch less treble.
+- **The gate removes hiss between and after notes.** It now cuts the noise the amp itself adds, so hiss and hum vanish when you stop playing.
+- **Chords fade out naturally.** The gate turns down smoothly as a chord dies away instead of chopping it, and your delay and reverb tails still ring out.
+- **Every gated amp (Crunch, Distortion and Solo) uses a lighter gate at -71 dB,** so soft notes and long sustains come through untouched.
+- **Gate is off by default on Clean.** Clean tones barely make noise, so the gate starts off there. Switch it on by hand if you want it.
+- **Much lower delay on Windows.** The app now switches Windows to its low-latency audio mode on first launch and picks the smallest buffer, so your playing feels immediate. If you pick another mode in Audio Settings, the app keeps it.
+
 ## New in 1.4.11
 - **Stereo / Mono** works on its own: Stereo gives the amp a natural width (mono-safe), Mono keeps it centred. The doubler is optional on top.
 - **Mic placement** makes a much bigger difference: the centre of the cone is brighter with more bite, the edge darker and warmer; close up adds bass, far back is thinner and roomier; each speaker sounds more distinct. Presets are re-matched in volume.

@@ -51,6 +51,11 @@ target_compile_definitions(EmberAmp PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
+# ASIO on Windows: your interface's own driver, the lowest delay Windows offers (JUCE ships the headers)
+if(WIN32)
+    target_compile_definitions(EmberAmp PUBLIC JUCE_ASIO=1)
+endif()
+
 target_link_libraries(EmberAmp
     PRIVATE
         EmberAmpAssets

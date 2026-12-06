@@ -127,6 +127,44 @@ static bool useLowLatencyWindowsAudio (juce::AudioDeviceManager& dm)
     dm.setAudioDeviceSetup (oldSetup, true);
     return false;
 }
+
+// Your interface's own ASIO driver beats every Windows mode. Wrappers and onboard drivers
+// (ASIO4ALL, FlexASIO, Generic, Realtek) don't, so those are left for you to pick by hand.
+static bool useAsioDriver (juce::AudioDeviceManager& dm)
+{
+    const auto oldType = dm.getCurrentAudioDeviceType();
+    if (oldType == "ASIO") return false;
+
+    juce::String pick;
+    for (auto* t : dm.getAvailableDeviceTypes())
+        if (t->getTypeName() == "ASIO")
+        {
+            t->scanForDevices();
+            for (auto& n : t->getDeviceNames())
+                if (! (n.containsIgnoreCase ("ASIO4ALL") || n.containsIgnoreCase ("FlexASIO")
+                        || n.containsIgnoreCase ("Generic") || n.containsIgnoreCase ("Realtek")))
+                { pick = n; break; }
+        }
+    if (pick.isEmpty()) return false;
+
+    const auto oldSetup = dm.getAudioDeviceSetup();
+    dm.setCurrentAudioDeviceType ("ASIO", true);
+    auto setup = dm.getAudioDeviceSetup();
+    setup.inputDeviceName = setup.outputDeviceName = pick;   // ASIO: one driver does both
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+
+    if (dm.getCurrentAudioDeviceType() == "ASIO"
+         && dm.setAudioDeviceSetup (setup, true).isEmpty() && dm.getCurrentAudioDevice() != nullptr)
+    {
+        applyLowLatencyBuffer (dm, 64);
+        return true;
+    }
+
+    // busy (a DAW has it) or won't open: stay where you were
+    dm.setCurrentAudioDeviceType (oldType, true);
+    dm.setAudioDeviceSetup (oldSetup, true);
+    return false;
+}
 #endif
 #endif
 
@@ -2301,6 +2339,13 @@ EmberAmpEditor::EmberAmpEditor (EmberAmpProcessor& p)
             if (auto* settings = holder->settings.get())
             {
                #if JUCE_WINDOWS
+                // until it has switched once (an interface plugged in later still counts); after that, your pick stays
+                if (! settings->getBoolValue ("emberWinAsio", false) && useAsioDriver (holder->deviceManager))
+                {
+                    settings->setValue ("emberWinAsio", true);
+                    settings->setValue ("emberWinLowLatencyMode", true);
+                    PreferredAudio::record (holder->deviceManager, *settings, true);
+                }
                 if (! settings->getBoolValue ("emberWinLowLatencyMode", false))   // once: later picks in Audio Settings stay yours
                 {
                     settings->setValue ("emberWinLowLatencyMode", true);

@@ -1582,18 +1582,20 @@ void PedalUnit::resized()
     r.removeFromBottom (18);                                 // LED
     nameArea = r.removeFromBottom (24).toFloat();
     r.removeFromBottom (2);
-    // knobs: one centred; two side by side; three = two on top and one below
+    // knobs all the same size on every pedal: one cell = half the width, half the height.
+    // one knob centred; two side by side; three = two on top and one below
     const int n = knobs.size();
-    const int rowH = n == 3 ? r.getHeight() / 2 : juce::jmin (r.getHeight(), 92);
+    const int cellW = r.getWidth() / 2, cellH = r.getHeight() / 2;
+    auto block = r.withSizeKeepingCentre (r.getWidth(), n == 3 ? cellH * 2 : cellH);
+    auto top = block.removeFromTop (cellH);
     if (n == 1)
-        knobs[0]->setBounds (r.removeFromTop (rowH).withSizeKeepingCentre (juce::jmin (r.getWidth(), 86), rowH));
+        knobs[0]->setBounds (top.withSizeKeepingCentre (cellW, cellH));
     else if (n >= 2)
     {
-        auto top = r.removeFromTop (rowH);
-        knobs[0]->setBounds (top.removeFromLeft (top.getWidth() / 2));
-        knobs[1]->setBounds (top);
+        knobs[0]->setBounds (top.removeFromLeft (cellW));
+        knobs[1]->setBounds (top.removeFromLeft (cellW));
         if (n >= 3)
-            knobs[2]->setBounds (r.removeFromTop (rowH).withSizeKeepingCentre (r.getWidth() / 2 + 6, rowH));
+            knobs[2]->setBounds (block.withSizeKeepingCentre (cellW, cellH));
     }
 }
 

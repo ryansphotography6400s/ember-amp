@@ -155,11 +155,9 @@ public:
 private:
     EmberAmpProcessor& proc;
     PedalUnit gatePedal, compPedal, odPedal, dsPedal, pitchPedal, chorusPedal, delayPedal, reverbPedal;
-    juce::Rectangle<int> ampSlot, row1, row2;
-    int shownAmp = -1;
+    juce::Rectangle<int> row1, row2;
     void drawBoard (juce::Graphics&);
-    juce::Image cache;                 // boards, amp head and cables, redrawn only on resize or amp change
-    int cacheAmp = -1;
+    juce::Image cache;                 // boards and cables, redrawn only on resize
 };
 
 //==============================================================================

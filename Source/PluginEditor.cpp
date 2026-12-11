@@ -1617,12 +1617,10 @@ void PedalsPage::refresh()
 {
     for (auto* u : { &gatePedal, &compPedal, &odPedal, &dsPedal, &pitchPedal, &chorusPedal, &delayPedal, &reverbPedal })
         u->refresh();
-    if (proc.getSelectedAmp() != shownAmp) { shownAmp = proc.getSelectedAmp(); repaint(); }
 }
 
 void PedalsPage::paint (juce::Graphics& g)
 {
-    if (cacheAmp != proc.getSelectedAmp()) { cacheAmp = proc.getSelectedAmp(); cache = {}; }
     paintCached (*this, g, cache, [this] (juce::Graphics& cg) { drawBoard (cg); });
 }
 
@@ -1647,42 +1645,6 @@ void PedalsPage::drawBoard (juce::Graphics& g)
         fillBrushed (g, board.withTop (board.getBottom() - 6.0f).reduced (6.0f, 0.0f), Colour (0xff4a4d53), Colour (0xff1c1d21), 0.03f);
         g.setColour (Colours::white.withAlpha (0.08f));
         g.drawRoundedRectangle (board.reduced (0.5f), 6.0f, 1.0f);
-    }
-
-    // the amp, as a small head sitting on the board
-    const int ampIndex = proc.getSelectedAmp();
-    const auto accent = EmberAmpEditor::ampAccent (ampIndex);
-    const auto a = ampSlot.toFloat();
-    {
-        Path head; head.addRoundedRectangle (a, 8.0f);
-        DropShadow (Colours::black.withAlpha (0.8f), 16, { 0, 8 }).drawForPath (g, head);
-        g.setGradientFill (ColourGradient (Colour (0xff26272b), a.getX(), a.getY(), Colour (0xff0d0d0f), a.getX(), a.getBottom(), false));
-        g.fillPath (head);
-        fillTextured (g, head, tolexTexture(), 0.6f);
-        const auto mesh = a.reduced (8.0f).withTrimmedBottom (a.getHeight() * 0.42f);
-        g.setColour (Colour (0xff0b0b0d));
-        g.fillRect (mesh);
-        g.setGradientFill (ColourGradient (accent.withAlpha (0.35f), mesh.getCentreX(), mesh.getBottom(), accent.withAlpha (0.0f), mesh.getCentreX(), mesh.getY(), false));
-        g.fillRect (mesh);
-        g.saveState();
-        g.reduceClipRegion (mesh.toNearestInt());
-        g.setColour (Colour (0xff6c7078).withAlpha (0.8f));
-        for (float x = mesh.getX() - mesh.getHeight(); x < mesh.getRight(); x += 7.0f)
-        {
-            g.drawLine (x, mesh.getBottom(), x + mesh.getHeight(), mesh.getY(), 1.2f);
-            g.drawLine (x, mesh.getY(), x + mesh.getHeight(), mesh.getBottom(), 1.2f);
-        }
-        g.restoreState();
-        const auto plate = a.reduced (8.0f).withTop (mesh.getBottom() + 4.0f);
-        fillBrushed (g, plate, Colour (0xffd9dce0), Colour (0xff9ea2a9), 0.04f);
-        g.setColour (Colour (0xff1a1b1f));
-        g.setFont (engraved (8.5f, 0.3f));
-        g.drawText ("EMBER", plate.withHeight (plate.getHeight() * 0.5f), Justification::centredBottom);
-        g.setFont (engraved (11.0f, 0.15f));
-        g.drawFittedText (EmberAmpProcessor::ampName (ampIndex).toUpperCase(), plate.withTrimmedTop (plate.getHeight() * 0.5f).toNearestInt().reduced (4, 0),
-                          Justification::centredTop, 1);
-        g.setColour (Colours::white.withAlpha (0.14f));
-        g.drawRoundedRectangle (a.reduced (0.5f), 8.0f, 1.0f);
     }
 
     // patch cables: out of each pedal's right jack, into the next one's left jack
@@ -1717,14 +1679,13 @@ void PedalsPage::drawBoard (juce::Graphics& g)
         }
     };
     chain ({ pitchPedal.getBounds(), gatePedal.getBounds(), compPedal.getBounds(), odPedal.getBounds(), dsPedal.getBounds() });
-    const auto slotJack = ampSlot.withY (ampSlot.getCentreY() - (chorusPedal.getHeight() / 2)).withHeight (chorusPedal.getHeight());
-    chain ({ slotJack, chorusPedal.getBounds(), delayPedal.getBounds(), reverbPedal.getBounds() });
+    chain ({ chorusPedal.getBounds(), delayPedal.getBounds(), reverbPedal.getBounds() });
 }
 
 void PedalsPage::resized()
 {
     cache = {};
-    // two rows: 5 pedals before the amp, then the amp and 3 pedals after it.
+    // two rows: 5 pedals before the amp, 3 after it.
     // Pedals keep a compact stompbox shape (about 1.6 times as tall as wide).
     auto r = getLocalBounds().reduced (24, 4);
     const int rowGap = 26;
@@ -1750,9 +1711,7 @@ void PedalsPage::resized()
         return row.getCentreX() - total / 2;
     };
     place (row1, { &pitchPedal, &gatePedal, &compPedal, &odPedal, &dsPedal }, 0);   // signal order
-    const int slotW = 120;
-    const int left = place (row2, { &chorusPedal, &delayPedal, &reverbPedal }, slotW + gap);
-    ampSlot = juce::Rectangle<int> (left, row2.getY(), slotW, pedalH).withSizeKeepingCentre (slotW, 120);
+    place (row2, { &chorusPedal, &delayPedal, &reverbPedal }, 0);
 }
 
 

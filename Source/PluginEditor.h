@@ -138,6 +138,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> footAttachment;
     bool shownOn = false;
     juce::Rectangle<float> nameArea;
+    void drawPedal (juce::Graphics&);
+    juce::Image cache;                 // the enclosure, redrawn only on resize or on/off
+    bool cacheOn = false;
 };
 
 /** The pedalboard page: 5 pedals before the amp, 3 after. */
@@ -154,6 +157,9 @@ private:
     PedalUnit gatePedal, compPedal, odPedal, dsPedal, pitchPedal, chorusPedal, delayPedal, reverbPedal;
     juce::Rectangle<int> ampSlot, row1, row2;
     int shownAmp = -1;
+    void drawBoard (juce::Graphics&);
+    juce::Image cache;                 // boards, amp head and cables, redrawn only on resize or amp change
+    int cacheAmp = -1;
 };
 
 //==============================================================================

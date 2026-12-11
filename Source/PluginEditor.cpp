@@ -307,6 +307,23 @@ static void fillTextured (juce::Graphics& g, const juce::Path& area, const juce:
     g.restoreState();
 }
 
+// Paints a component's static drawing from an image made at screen resolution; set cache = {} to redraw it.
+template <typename DrawFn>
+static void paintCached (juce::Component& c, juce::Graphics& g, juce::Image& cache, DrawFn&& draw)
+{
+    const float scale = juce::Component::getApproximateScaleFactorForComponent (&c);
+    const int w = juce::jmax (1, juce::roundToInt ((float) c.getWidth() * scale));
+    const int h = juce::jmax (1, juce::roundToInt ((float) c.getHeight() * scale));
+    if (cache.getWidth() != w || cache.getHeight() != h)
+    {
+        cache = juce::Image (juce::Image::ARGB, w, h, true);
+        juce::Graphics cg (cache);
+        cg.addTransform (juce::AffineTransform::scale (scale));
+        draw (cg);
+    }
+    g.drawImage (cache, c.getLocalBounds().toFloat());
+}
+
 // brushed metal: a base gradient plus fine horizontal streaks
 static void fillBrushed (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour top, juce::Colour bottom, float streak)
 {
@@ -1471,6 +1488,7 @@ PedalUnit::PedalUnit (juce::AudioProcessorValueTreeState& state, const juce::Str
     footswitch.setClickingTogglesState (true);
     footswitch.getProperties().set ("footswitch", true);
     footswitch.setTooltip ("On / off");
+    footswitch.onStateChange = [this] { refresh(); };   // LED and lettering follow the click at once, not on the next timer tick
     addAndMakeVisible (footswitch);
     footAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, onParam, footswitch);
 }
@@ -1481,6 +1499,12 @@ void PedalUnit::refresh()
 }
 
 void PedalUnit::paint (juce::Graphics& g)
+{
+    if (cacheOn != footswitch.getToggleState()) { cacheOn = footswitch.getToggleState(); cache = {}; }
+    paintCached (*this, g, cache, [this] (juce::Graphics& cg) { drawPedal (cg); });
+}
+
+void PedalUnit::drawPedal (juce::Graphics& g)
 {
     using namespace juce;
     const bool on = footswitch.getToggleState();
@@ -1550,6 +1574,7 @@ void PedalUnit::paint (juce::Graphics& g)
 
 void PedalUnit::resized()
 {
+    cache = {};
     auto r = getLocalBounds().reduced (12, 0);
     r.removeFromTop (22);                                    // top jack + edge
     const int fs = juce::jmin (50, r.getWidth() / 2);
@@ -1597,6 +1622,12 @@ void PedalsPage::refresh()
 
 void PedalsPage::paint (juce::Graphics& g)
 {
+    if (cacheAmp != proc.getSelectedAmp()) { cacheAmp = proc.getSelectedAmp(); cache = {}; }
+    paintCached (*this, g, cache, [this] (juce::Graphics& cg) { drawBoard (cg); });
+}
+
+void PedalsPage::drawBoard (juce::Graphics& g)
+{
     using namespace juce;
     // two pedalboards: dark aluminium frames with slatted rails, pedals patched together with short cables
     for (auto [row, label] : { std::pair<Rectangle<int>, const char*> { row1, "BEFORE THE AMP" }, { row2, "AFTER THE AMP" } })
@@ -1609,19 +1640,11 @@ void PedalsPage::paint (juce::Graphics& g)
         const auto board = rr.withTrimmedTop (rr.getHeight() * 0.18f).withTrimmedBottom (-10.0f);
         Path b; b.addRoundedRectangle (board, 6.0f);
         DropShadow (Colours::black.withAlpha (0.7f), 24, { 0, 10 }).drawForPath (g, b);
-        g.setColour (Colour (0xff0a0a0c));
+        // one smooth slab: soft top light, fine grain, a thin brushed lip along the front edge
+        g.setGradientFill (ColourGradient (Colour (0xff1d1e22), board.getX(), board.getY(), Colour (0xff09090b), board.getX(), board.getBottom(), false));
         g.fillPath (b);
-        const int rails = 5;
-        const float railH = (board.getHeight() - 12.0f) / (float) rails;
-        for (int i = 0; i < rails; ++i)
-        {
-            const auto rail = Rectangle<float> (board.getX() + 6.0f, board.getY() + 6.0f + (float) i * railH, board.getWidth() - 12.0f, railH - 7.0f);
-            fillBrushed (g, rail, Colour (0xff3b3d43), Colour (0xff1e1f23), 0.025f);
-            g.setColour (Colours::white.withAlpha (0.12f));
-            g.drawHorizontalLine ((int) rail.getY(), rail.getX(), rail.getRight());
-            g.setColour (Colours::black.withAlpha (0.6f));
-            g.drawHorizontalLine ((int) rail.getBottom(), rail.getX(), rail.getRight());
-        }
+        fillTextured (g, b, tolexTexture(), 0.25f);
+        fillBrushed (g, board.withTop (board.getBottom() - 6.0f).reduced (6.0f, 0.0f), Colour (0xff4a4d53), Colour (0xff1c1d21), 0.03f);
         g.setColour (Colours::white.withAlpha (0.08f));
         g.drawRoundedRectangle (board.reduced (0.5f), 6.0f, 1.0f);
     }
@@ -1700,6 +1723,7 @@ void PedalsPage::paint (juce::Graphics& g)
 
 void PedalsPage::resized()
 {
+    cache = {};
     // two rows: 5 pedals before the amp, then the amp and 3 pedals after it.
     // Pedals keep a compact stompbox shape (about 1.6 times as tall as wide).
     auto r = getLocalBounds().reduced (24, 4);

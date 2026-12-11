@@ -1258,39 +1258,6 @@ void AmpPage::drawAmp (juce::Graphics& g)
     }
     g.restoreState();
 
-    // ---- a small satin-metal logo mounted on the mesh, with the model name in fine print below
-    {
-        const float lh = jmin (gr.getHeight() * 0.2f, 50.0f);
-        Font lf (FontOptions ("Avenir Next", lh, Font::bold));
-        lf.setExtraKerningFactor (0.04f);
-        GlyphArrangement ga;
-        ga.addLineOfText (lf, "ember", 0.0f, 0.0f);
-        Path word;
-        ga.createPath (word);
-        const auto wb = word.getBounds();
-        word.applyTransform (AffineTransform::translation (ec.x - wb.getCentreX(), ec.y - lh * 0.15f - wb.getCentreY()));
-        const auto lb = word.getBounds();
-
-        // a soft dark pool behind the badge so the mesh doesn't run through the letters
-        const auto pool = lb.expanded (lh * 0.9f, lh * 0.55f).withBottom (lb.getBottom() + lh * 0.75f);
-        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.7f), pool.getCentreX(), pool.getCentreY(),
-                                           Colours::transparentBlack, pool.getRight(), pool.getCentreY(), true));
-        g.fillEllipse (pool);
-
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.fillPath (word, AffineTransform::translation (1.0f, 2.5f));
-        ColourGradient satin (Colour (0xffc9ccd1), 0.0f, lb.getY(), Colour (0xff7e838a), 0.0f, lb.getBottom(), false);
-        satin.addColour (0.5, Colour (0xffa7abb1));
-        g.setGradientFill (satin);
-        g.fillPath (word);
-        g.setColour (Colours::white.withAlpha (0.35f));
-        g.strokePath (word, PathStrokeType (0.6f), AffineTransform::translation (0.0f, -0.5f));
-
-        g.setColour (Colours::white.withAlpha (0.45f));
-        g.setFont (spaced (8.5f, true, 0.6f));
-        g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), Rectangle<float> (220.0f, 12.0f).withCentre ({ ec.x, lb.getBottom() + 12.0f }), Justification::centred);
-    }
-
     // ---- the faceplate
     const auto pn = panel.toFloat();
     fillBrushed (g, pn, theme.panelTop, theme.panelBottom, light ? 0.045f : 0.02f);

@@ -204,6 +204,21 @@ static juce::Font spaced (float height, bool bold, float kerning)
     return f;
 }
 
+// Engraved caps for hardware lettering: Copperplate on the Mac, Copperplate Gothic on Windows, else the default bold
+static juce::Font engraved (float height, float kerning)
+{
+    static const juce::String face = []
+    {
+        const auto names = juce::Font::findAllTypefaceNames();
+        for (auto* n : { "Copperplate", "Copperplate Gothic Bold" })
+            if (names.contains (n)) return juce::String (n);
+        return juce::String();
+    }();
+    juce::Font f (face.isNotEmpty() ? juce::FontOptions (face, height, juce::Font::bold) : juce::FontOptions (height, juce::Font::bold));
+    f.setExtraKerningFactor (kerning);
+    return f;
+}
+
 
 // Fine surface textures, made once: tolex grain and woven grille cloth
 static const juce::Image& tolexTexture()
@@ -476,6 +491,52 @@ void EmberLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w,
         ptr.applyTransform (AffineTransform::rotation (angle).translated (c.x, c.y));
         g.setColour (Colours::white);
         g.strokePath (ptr, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+        return;
+    }
+
+    if (style == "stomp")
+    {
+        const float kr = radius * 0.66f;
+        g.setColour (Colours::white.withAlpha (0.55f));
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
+            const float r0 = kr + 3.0f, r1 = kr + (i % 5 == 0 ? 8.0f : 6.0f);
+            g.drawLine (c.x + r0 * std::sin (a), c.y - r0 * std::cos (a), c.x + r1 * std::sin (a), c.y - r1 * std::cos (a), i % 5 == 0 ? 1.3f : 0.9f);
+        }
+        for (int i = 3; i >= 1; --i)
+        {
+            g.setColour (Colours::black.withAlpha (0.18f));
+            const float sp = (float) i * 1.6f;
+            g.fillEllipse (Rectangle<float> (kr * 2.0f + sp * 2.0f, kr * 2.0f + sp * 2.0f).withCentre (c.translated (1.0f + sp * 0.3f, 3.0f + sp * 0.5f)));
+        }
+        // knurled silver skirt
+        g.setGradientFill (ColourGradient (Colour (0xffe9ebee), c.x - kr * 0.5f, c.y - kr, Colour (0xff5f636a), c.x + kr * 0.4f, c.y + kr, false));
+        g.fillEllipse (Rectangle<float> (kr * 2.0f, kr * 2.0f).withCentre (c));
+        for (int i = 0; i < 44; ++i)
+        {
+            const float a = (float) i / 44.0f * MathConstants<float>::twoPi;
+            g.setColour (i % 2 == 0 ? Colours::black.withAlpha (0.28f) : Colours::white.withAlpha (0.25f));
+            g.drawLine (c.x + kr * 0.80f * std::sin (a), c.y - kr * 0.80f * std::cos (a), c.x + kr * 0.99f * std::sin (a), c.y - kr * 0.99f * std::cos (a), 0.8f);
+        }
+        // brushed top with a conical sheen that stays put while the knob turns
+        const float tr = kr * 0.76f;
+        g.setColour (Colour (0xffb4b8be));
+        g.fillEllipse (Rectangle<float> (tr * 2.0f, tr * 2.0f).withCentre (c));
+        for (int i = 0; i < 48; ++i)
+        {
+            const float a0 = (float) i / 48.0f * MathConstants<float>::twoPi, a1 = a0 + MathConstants<float>::twoPi / 48.0f + 0.01f;
+            const float lit = std::cos (2.0f * (a0 - 0.75f));
+            Path wedge; wedge.addPieSegment (Rectangle<float> (tr * 2.0f, tr * 2.0f).withCentre (c), a0, a1, 0.0f);
+            g.setColour (lit > 0.0f ? Colours::white.withAlpha (lit * 0.6f) : Colours::black.withAlpha (-lit * 0.3f));
+            g.fillPath (wedge);
+        }
+        g.setColour (Colours::black.withAlpha (0.4f));
+        g.drawEllipse (Rectangle<float> (tr * 2.0f, tr * 2.0f).withCentre (c), 0.8f);
+        Path ptr; ptr.startNewSubPath (0.0f, -kr * 0.96f); ptr.lineTo (0.0f, -tr * 0.25f);
+        ptr.applyTransform (AffineTransform::rotation (angle).translated (c.x, c.y));
+        g.setColour (Colour (0xff15161a));
+        g.strokePath (ptr, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
         return;
     }
 
@@ -1349,16 +1410,7 @@ void AmpPage::drawAmp (juce::Graphics& g)
     // the maker's mark, printed on the faceplate's right corner
     {
         const auto area = Rectangle<float> (pn.getRight() - 136.0f, pn.getY() + 12.0f, 112.0f, pn.getHeight() - 24.0f);
-        // engraved caps: Copperplate on the Mac, Copperplate Gothic on Windows, else the default bold
-        static const juce::String face = []
-        {
-            const auto names = Font::findAllTypefaceNames();
-            for (auto* n : { "Copperplate", "Copperplate Gothic Bold" })
-                if (names.contains (n)) return juce::String (n);
-            return juce::String();
-        }();
-        Font lf (face.isNotEmpty() ? FontOptions (face, 26.0f, Font::bold) : FontOptions (26.0f, Font::bold));
-        lf.setExtraKerningFactor (0.12f);
+        auto lf = engraved (26.0f, 0.12f);
         g.setFont (lf);
         const auto wordArea = area.withHeight (34.0f).withCentre (area.getCentre().translated (0.0f, -8.0f));
         // stamped into the plate: a lit lower lip, then the dark cut
@@ -1367,9 +1419,7 @@ void AmpPage::drawAmp (juce::Graphics& g)
         g.setColour (ink.withAlpha (0.9f));
         g.drawText ("EMBER", wordArea, Justification::centred);
         g.setColour (ink.withAlpha (0.65f));
-        Font nf (face.isNotEmpty() ? FontOptions (face, 10.0f, Font::bold) : FontOptions (10.0f, Font::bold));
-        nf.setExtraKerningFactor (0.3f);
-        g.setFont (nf);
+        g.setFont (engraved (10.0f, 0.3f));
         g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), area.withHeight (12.0f).withCentre (area.getCentre().translated (0.0f, 18.0f)), Justification::centred);
     }
 }
@@ -1415,9 +1465,7 @@ PedalUnit::PedalUnit (juce::AudioProcessorValueTreeState& state, const juce::Str
 {
     for (auto& [id, title] : ks)
     {
-        auto* k = knobs.add (new Knob (state, id, title, body.brighter (0.6f).withSaturation (0.5f), "clay", Palette::text, 10.0f));
-        k->getSlider().getProperties().set ("knobLight", true);
-        addAndMakeVisible (k);
+        addAndMakeVisible (knobs.add (new Knob (state, id, title, body.brighter (0.6f).withSaturation (0.5f), "stomp", Palette::text, 10.0f)));
     }
 
     footswitch.setClickingTogglesState (true);
@@ -1435,57 +1483,78 @@ void PedalUnit::refresh()
 void PedalUnit::paint (juce::Graphics& g)
 {
     using namespace juce;
-    auto r = getLocalBounds().toFloat().reduced (2.0f, 1.0f);
     const bool on = footswitch.getToggleState();
-    // metallic, softly tinted enclosure (graphite, taupe, slate, warm grey...)
-    const auto base = body.withSaturation (jmin (body.getSaturation(), 0.12f)).withBrightness (on ? 0.55f : 0.42f);
-    const float corner = r.getWidth() * 0.17f;
+    auto r = getLocalBounds().toFloat().reduced (9.0f, 4.0f);   // room for the side jacks and the top jack
+    r.removeFromTop (6.0f);
+    const float corner = jmin (14.0f, r.getWidth() * 0.09f);
+    // a deep, dark version of the pedal's colour: real paint, not a flat swatch
+    const auto paint = body.withSaturation (jmin (0.55f, body.getSaturation())).withBrightness (0.24f);
+    const auto line  = body.withSaturation (jmin (0.5f, body.getSaturation())).withBrightness (0.78f);
 
-    // shadow on the board
-    g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.65f), r.getCentreX(), r.getBottom() - 6.0f, Colours::transparentBlack, r.getCentreX(), r.getBottom() + 14.0f, false));
-    g.fillRoundedRectangle (r.withY (r.getBottom() - 16.0f).withHeight (30.0f).reduced (4.0f, 0.0f), corner);
+    // side jacks (in / out) and the 9V jack on top, behind the enclosure
+    for (float sx : { r.getX() - 6.0f, r.getRight() - 4.0f })
+    {
+        const auto nut = Rectangle<float> (10.0f, 24.0f).withCentre ({ sx + 5.0f, r.getY() + r.getHeight() * 0.52f });
+        g.setGradientFill (ColourGradient (Colour (0xffd9dce0), nut.getX(), nut.getY(), Colour (0xff55595f), nut.getX(), nut.getBottom(), false));
+        g.fillRoundedRectangle (nut, 2.0f);
+        g.setColour (Colours::black.withAlpha (0.4f));
+        for (float y = nut.getY() + 5.0f; y < nut.getBottom() - 3.0f; y += 4.0f)
+            g.drawHorizontalLine ((int) y, nut.getX(), nut.getRight());
+    }
+    {
+        const auto dc = Rectangle<float> (22.0f, 9.0f).withCentre ({ r.getCentreX(), r.getY() - 2.0f });
+        g.setGradientFill (ColourGradient (Colour (0xff3a3c41), dc.getX(), dc.getY(), Colour (0xff0b0b0d), dc.getX(), dc.getBottom(), false));
+        g.fillRoundedRectangle (dc, 2.0f);
+    }
 
-    // bevelled rim, then the face
+    // cast shadow on the board, then the die-cast enclosure with a bevelled edge
     Path shell; shell.addRoundedRectangle (r, corner);
-    g.setGradientFill (ColourGradient (base.brighter (0.55f), r.getX(), r.getY(), base.darker (0.55f), r.getRight(), r.getBottom(), false));
+    DropShadow (Colours::black.withAlpha (0.8f), 18, { 0, 9 }).drawForPath (g, shell);
+    g.setGradientFill (ColourGradient (paint.brighter (0.9f), r.getX(), r.getY(), paint.darker (0.7f), r.getRight(), r.getBottom(), false));
     g.fillPath (shell);
-    const auto f = r.reduced (3.5f);
-    Path face; face.addRoundedRectangle (f, corner - 3.0f);
-    ColourGradient metal (base.brighter (0.12f), f.getX(), f.getY(), base.darker (0.18f), f.getX(), f.getBottom(), false);
-    metal.addColour (0.35, base.brighter (0.22f));   // a soft band of sheen
-    metal.addColour (0.55, base);
+    const auto f = r.reduced (2.5f);
+    Path face; face.addRoundedRectangle (f, corner - 2.0f);
+    ColourGradient metal (paint.brighter (0.3f), f.getX(), f.getY(), paint.darker (0.3f), f.getX(), f.getBottom(), false);
+    metal.addColour (0.25, paint.brighter (0.38f));
     g.setGradientFill (metal);
     g.fillPath (face);
-    fillTextured (g, face, tolexTexture(), 0.35f);       // fine powder-coat grain
-    g.setColour (Colours::black.withAlpha (0.55f));
+    fillTextured (g, face, tolexTexture(), 0.3f);   // fine powder-coat grain
+    g.setColour (Colours::black.withAlpha (0.6f));
     g.strokePath (shell, PathStrokeType (1.0f));
 
-    // LED, top centre
-    const auto led = Rectangle<float> (6.0f, 6.0f).withCentre ({ r.getCentreX(), r.getY() + 13.0f });
+    // a fine printed border in the pedal's colour
+    Path inset; inset.addRoundedRectangle (f.reduced (7.0f), jmax (2.0f, corner - 7.0f));
+    g.setColour (line.withAlpha (on ? 0.75f : 0.4f));
+    g.strokePath (inset, PathStrokeType (1.0f));
+
+    // name, engraved caps
+    g.setFont (engraved (jmin (15.0f, r.getWidth() * 0.105f), 0.12f));
+    g.setColour (Colours::black.withAlpha (0.5f));
+    g.drawFittedText (name.toUpperCase(), nameArea.translated (0.0f, 1.0f).toNearestInt(), Justification::centred, 1, 0.6f);
+    g.setColour (Colour (0xfff1eee8).withAlpha (on ? 0.95f : 0.6f));
+    g.drawFittedText (name.toUpperCase(), nameArea.toNearestInt(), Justification::centred, 1, 0.6f);
+
+    // status LED in a chrome bezel, above the footswitch
+    const auto led = Rectangle<float> (7.0f, 7.0f).withCentre ({ r.getCentreX(), (float) footswitch.getY() - 11.0f });
     if (on)
     {
-        g.setGradientFill (ColourGradient (Colour (0xffff3b30).withAlpha (0.6f), led.getCentreX(), led.getCentreY(), Colour (0x00ff3b30), led.getCentreX() + 9.0f, led.getCentreY(), true));
-        g.fillEllipse (led.expanded (7.0f));
+        g.setGradientFill (ColourGradient (Colour (0xffff3b30).withAlpha (0.7f), led.getCentreX(), led.getCentreY(), Colour (0x00ff3b30), led.getCentreX() + 12.0f, led.getCentreY(), true));
+        g.fillEllipse (led.expanded (10.0f));
     }
-    g.setColour (Colours::black.withAlpha (0.6f));
-    g.fillEllipse (led.expanded (1.5f));
-    g.setColour (on ? Colour (0xffff4a3a) : Colour (0xff3a1715));
+    g.setGradientFill (ColourGradient (Colour (0xffe6e8eb), led.getX() - 2.0f, led.getY() - 2.0f, Colour (0xff53575d), led.getRight() + 2.0f, led.getBottom() + 2.0f, false));
+    g.fillEllipse (led.expanded (2.5f));
+    g.setGradientFill (ColourGradient (on ? Colour (0xffffb0a8) : Colour (0xff4a1c19), led.getCentreX() - 1.0f, led.getCentreY() - 1.5f,
+                                       on ? Colour (0xffe0281e) : Colour (0xff1e0b0a), led.getRight(), led.getBottom(), true));
     g.fillEllipse (led);
-
-    // name: big, spaced, lightly debossed
-    g.setFont (spaced (jmin (15.0f, r.getWidth() * 0.11f), true, 0.18f));
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.drawFittedText (name.toUpperCase(), nameArea.translated (0.0f, 1.0f).toNearestInt(), Justification::centred, 1, 0.5f);
-    g.setColour (Colours::white.withAlpha (on ? 0.92f : 0.62f));
-    g.drawFittedText (name.toUpperCase(), nameArea.toNearestInt(), Justification::centred, 1, 0.5f);
 }
 
 void PedalUnit::resized()
 {
-    auto r = getLocalBounds().reduced (6, 0);
-    r.removeFromTop (22);                                    // LED
-    const int fs = juce::jmin (54, r.getWidth() / 2);
-    footswitch.setBounds (r.removeFromBottom (fs + 14).withSizeKeepingCentre (fs, fs));
+    auto r = getLocalBounds().reduced (12, 0);
+    r.removeFromTop (22);                                    // top jack + edge
+    const int fs = juce::jmin (50, r.getWidth() / 2);
+    footswitch.setBounds (r.removeFromBottom (fs + 12).withSizeKeepingCentre (fs, fs));
+    r.removeFromBottom (18);                                 // LED
     nameArea = r.removeFromBottom (24).toFloat();
     r.removeFromBottom (2);
     // knobs: one centred; two side by side; three = two on top and one below
@@ -1529,40 +1598,104 @@ void PedalsPage::refresh()
 void PedalsPage::paint (juce::Graphics& g)
 {
     using namespace juce;
-    // one pedalboard per row, with a cable line showing the signal path
+    // two pedalboards: dark aluminium frames with slatted rails, pedals patched together with short cables
     for (auto [row, label] : { std::pair<Rectangle<int>, const char*> { row1, "BEFORE THE AMP" }, { row2, "AFTER THE AMP" } })
     {
         const auto rr = row.toFloat();
         g.setColour (Palette::muted);
-        g.setFont (spaced (10.5f, true, 0.3f));
+        g.setFont (engraved (11.0f, 0.3f));
         g.drawText (label, Rectangle<float> (rr.getX() + 6.0f, rr.getY() - 20.0f, 300.0f, 18.0f), Justification::centredLeft);
-        auto board = rr.withTrimmedTop (rr.getHeight() * 0.62f).expanded (0.0f, 6.0f);
-        Path b; b.addRoundedRectangle (board, 8.0f);
-        g.setGradientFill (ColourGradient (Colour (0xff1b1c20), board.getX(), board.getY(), Colour (0xff0b0b0d), board.getX(), board.getBottom(), false));
+
+        const auto board = rr.withTrimmedTop (rr.getHeight() * 0.18f).withTrimmedBottom (-10.0f);
+        Path b; b.addRoundedRectangle (board, 6.0f);
+        DropShadow (Colours::black.withAlpha (0.7f), 24, { 0, 10 }).drawForPath (g, b);
+        g.setColour (Colour (0xff0a0a0c));
         g.fillPath (b);
-        fillTextured (g, b, tolexTexture(), 0.7f);
-        g.setColour (Colours::white.withAlpha (0.06f));
-        g.drawHorizontalLine ((int) board.getY() + 1, board.getX() + 8.0f, board.getRight() - 8.0f);
-        g.setColour (Colours::black);
-        g.strokePath (b, PathStrokeType (1.0f));
-        // patch cable through the row
-        g.setColour (Colour (0xff050506));
-        g.fillRoundedRectangle (rr.getX() + 10.0f, rr.getCentreY() - 2.0f, rr.getWidth() - 20.0f, 4.0f, 2.0f);
+        const int rails = 5;
+        const float railH = (board.getHeight() - 12.0f) / (float) rails;
+        for (int i = 0; i < rails; ++i)
+        {
+            const auto rail = Rectangle<float> (board.getX() + 6.0f, board.getY() + 6.0f + (float) i * railH, board.getWidth() - 12.0f, railH - 7.0f);
+            fillBrushed (g, rail, Colour (0xff3b3d43), Colour (0xff1e1f23), 0.025f);
+            g.setColour (Colours::white.withAlpha (0.12f));
+            g.drawHorizontalLine ((int) rail.getY(), rail.getX(), rail.getRight());
+            g.setColour (Colours::black.withAlpha (0.6f));
+            g.drawHorizontalLine ((int) rail.getBottom(), rail.getX(), rail.getRight());
+        }
+        g.setColour (Colours::white.withAlpha (0.08f));
+        g.drawRoundedRectangle (board.reduced (0.5f), 6.0f, 1.0f);
     }
 
+    // the amp, as a small head sitting on the board
+    const int ampIndex = proc.getSelectedAmp();
+    const auto accent = EmberAmpEditor::ampAccent (ampIndex);
     const auto a = ampSlot.toFloat();
-    const auto accent = EmberAmpEditor::ampAccent (proc.getSelectedAmp());
-    g.setColour (Colour (0xff0d0e10));
-    g.fillRoundedRectangle (a, 10.0f);
-    g.setColour (accent.withAlpha (0.7f));
-    g.drawRoundedRectangle (a.reduced (0.5f), 10.0f, 1.2f);
-    g.setColour (Palette::muted);
-    g.setFont (spaced (10.0f, true, 0.3f));
-    g.drawText ("AMP", a.withHeight (a.getHeight() * 0.5f - 6.0f), Justification::centredBottom);
-    g.setColour (Colours::white);
-    g.setFont (spaced (13.0f, true, 0.15f));
-    g.drawFittedText (EmberAmpProcessor::ampName (proc.getSelectedAmp()).toUpperCase(), a.withTrimmedTop (a.getHeight() * 0.5f).toNearestInt().reduced (6, 0),
-                      Justification::centredTop, 1);
+    {
+        Path head; head.addRoundedRectangle (a, 8.0f);
+        DropShadow (Colours::black.withAlpha (0.8f), 16, { 0, 8 }).drawForPath (g, head);
+        g.setGradientFill (ColourGradient (Colour (0xff26272b), a.getX(), a.getY(), Colour (0xff0d0d0f), a.getX(), a.getBottom(), false));
+        g.fillPath (head);
+        fillTextured (g, head, tolexTexture(), 0.6f);
+        const auto mesh = a.reduced (8.0f).withTrimmedBottom (a.getHeight() * 0.42f);
+        g.setColour (Colour (0xff0b0b0d));
+        g.fillRect (mesh);
+        g.setGradientFill (ColourGradient (accent.withAlpha (0.35f), mesh.getCentreX(), mesh.getBottom(), accent.withAlpha (0.0f), mesh.getCentreX(), mesh.getY(), false));
+        g.fillRect (mesh);
+        g.saveState();
+        g.reduceClipRegion (mesh.toNearestInt());
+        g.setColour (Colour (0xff6c7078).withAlpha (0.8f));
+        for (float x = mesh.getX() - mesh.getHeight(); x < mesh.getRight(); x += 7.0f)
+        {
+            g.drawLine (x, mesh.getBottom(), x + mesh.getHeight(), mesh.getY(), 1.2f);
+            g.drawLine (x, mesh.getY(), x + mesh.getHeight(), mesh.getBottom(), 1.2f);
+        }
+        g.restoreState();
+        const auto plate = a.reduced (8.0f).withTop (mesh.getBottom() + 4.0f);
+        fillBrushed (g, plate, Colour (0xffd9dce0), Colour (0xff9ea2a9), 0.04f);
+        g.setColour (Colour (0xff1a1b1f));
+        g.setFont (engraved (8.5f, 0.3f));
+        g.drawText ("EMBER", plate.withHeight (plate.getHeight() * 0.5f), Justification::centredBottom);
+        g.setFont (engraved (11.0f, 0.15f));
+        g.drawFittedText (EmberAmpProcessor::ampName (ampIndex).toUpperCase(), plate.withTrimmedTop (plate.getHeight() * 0.5f).toNearestInt().reduced (4, 0),
+                          Justification::centredTop, 1);
+        g.setColour (Colours::white.withAlpha (0.14f));
+        g.drawRoundedRectangle (a.reduced (0.5f), 8.0f, 1.0f);
+    }
+
+    // patch cables: out of each pedal's right jack, into the next one's left jack
+    auto jackY = [] (Rectangle<int> b) { return (float) b.getY() + 10.0f + ((float) b.getHeight() - 14.0f) * 0.52f; };
+    auto cable = [&g] (Point<float> from, Point<float> to)
+    {
+        Path c;
+        c.startNewSubPath (from);
+        const float sag = 3.0f + std::abs (to.x - from.x) * 0.04f;   // short flat patch cable, barely sagging
+        c.quadraticTo ({ (from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f + sag }, to);
+        g.setColour (Colours::black.withAlpha (0.45f));
+        g.strokePath (c, PathStrokeType (7.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (2.0f, 4.0f));
+        g.setColour (Colour (0xff111214));
+        g.strokePath (c, PathStrokeType (6.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (Colours::white.withAlpha (0.16f));
+        g.strokePath (c, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (0.0f, -1.6f));
+        for (auto [p, dir] : { std::pair<Point<float>, float> { from, 1.0f }, { to, -1.0f } })
+        {
+            const auto plug = Rectangle<float> (12.0f, 9.0f).withCentre (p.translated (dir * 4.0f, 0.0f));
+            g.setGradientFill (ColourGradient (Colour (0xffe3e5e8), plug.getX(), plug.getY(), Colour (0xff5a5e64), plug.getX(), plug.getBottom(), false));
+            g.fillRoundedRectangle (plug, 2.0f);
+        }
+    };
+    auto chain = [&] (std::initializer_list<Rectangle<int>> boxes)
+    {
+        const Rectangle<int>* prev = nullptr;
+        for (auto& bx : boxes)
+        {
+            if (prev != nullptr)
+                cable ({ (float) prev->getRight() + 2.0f, jackY (*prev) }, { (float) bx.getX() - 2.0f, jackY (bx) });
+            prev = &bx;
+        }
+    };
+    chain ({ pitchPedal.getBounds(), gatePedal.getBounds(), compPedal.getBounds(), odPedal.getBounds(), dsPedal.getBounds() });
+    const auto slotJack = ampSlot.withY (ampSlot.getCentreY() - (chorusPedal.getHeight() / 2)).withHeight (chorusPedal.getHeight());
+    chain ({ slotJack, chorusPedal.getBounds(), delayPedal.getBounds(), reverbPedal.getBounds() });
 }
 
 void PedalsPage::resized()

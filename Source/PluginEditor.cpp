@@ -442,6 +442,50 @@ void EmberLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w,
         return;
     }
 
+    if (style == "amp")
+    {
+        // amp faceplate knob: printed 0-10 scale, knurled black skirt, black cap with a metal insert
+        const bool lightPanel = (bool) s.getProperties()["lightPanel"];
+        const auto ink = lightPanel ? Colour (0xff1a1b1f) : Colour (0xffd9dbe0);
+        const float kr = radius * 0.56f;
+        g.setFont (spaced (jmax (7.5f, radius * 0.2f), true, 0.0f));
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
+            const float sn = std::sin (a), cs = std::cos (a);
+            g.setColour (ink.withAlpha (0.85f));
+            g.drawText (String (i), Rectangle<float> (16.0f, 10.0f).withCentre ({ c.x + radius * 0.86f * sn, c.y - radius * 0.86f * cs }),
+                        Justification::centred, false);
+            const float r0 = kr + 2.0f, r1 = kr + (i % 5 == 0 ? 6.0f : 4.5f);
+            g.drawLine (c.x + r0 * sn, c.y - r0 * cs, c.x + r1 * sn, c.y - r1 * cs, 1.0f);
+        }
+
+        g.setColour (Colours::black.withAlpha (lightPanel ? 0.4f : 0.75f));
+        g.fillEllipse (Rectangle<float> (kr * 2.15f, kr * 2.15f).withCentre (c.translated (1.5f, 3.0f)));
+        g.setGradientFill (ColourGradient (Colour (0xff3d3f45), c.x, c.y - kr, Colour (0xff0a0a0c), c.x, c.y + kr, false));
+        g.fillEllipse (Rectangle<float> (kr * 2.0f, kr * 2.0f).withCentre (c));
+        g.setColour (Colours::white.withAlpha (0.09f));
+        for (int i = 0; i < 40; ++i)
+        {
+            const float a = (float) i / 40.0f * MathConstants<float>::twoPi;
+            g.drawLine (c.x + kr * 0.82f * std::sin (a), c.y - kr * 0.82f * std::cos (a), c.x + kr * 0.98f * std::sin (a), c.y - kr * 0.98f * std::cos (a), 0.8f);
+        }
+        const float tr = kr * 0.74f;
+        g.setGradientFill (ColourGradient (Colour (0xff4d5057), c.x - tr * 0.5f, c.y - tr, Colour (0xff101113), c.x + tr * 0.4f, c.y + tr, false));
+        g.fillEllipse (Rectangle<float> (tr * 2.0f, tr * 2.0f).withCentre (c));
+        g.setColour (Colours::white.withAlpha (0.18f));
+        g.drawEllipse (Rectangle<float> (tr * 2.0f, tr * 2.0f).withCentre (c).reduced (0.5f), 0.8f);
+        const float mr = tr * 0.48f;
+        g.setGradientFill (ColourGradient (Colour (0xffeef0f2), c.x - mr, c.y - mr, Colour (0xff6a6e75), c.x + mr, c.y + mr, false));
+        g.fillEllipse (Rectangle<float> (mr * 2.0f, mr * 2.0f).withCentre (c));
+
+        Path ptr; ptr.startNewSubPath (0.0f, -kr * 0.97f); ptr.lineTo (0.0f, -mr * 1.15f);
+        ptr.applyTransform (AffineTransform::rotation (angle).translated (c.x, c.y));
+        g.setColour (Colours::white.withAlpha (0.95f));
+        g.strokePath (ptr, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+        return;
+    }
+
     if (style == "clay")
     {
         // sculpted knob: a soft matte cylinder, a small pointer, a fine dotted scale
@@ -753,7 +797,7 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& param
 
     label.setText (title.toUpperCase(), juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centred);
-    const bool panelStyle = style == "chrome" || style == "black" || style == "clay";
+    const bool panelStyle = style == "chrome" || style == "black" || style == "clay" || style == "amp";
     label.setFont (panelStyle ? spaced (titleSize - 1.0f, false, 0.35f) : spaced (titleSize, true, 0.10f));
     label.setColour (juce::Label::textColourId, panelStyle ? textColour.withAlpha (0.85f) : textColour);
     addAndMakeVisible (label);
@@ -847,26 +891,26 @@ void LevelMeter::paint (juce::Graphics& g)
 //==============================================================================
 AmpPage::Theme AmpPage::themeFor (int amp)
 {
-    // chassisTop/Bottom = the sculpted frame, grille = the face, grilleLine = engraved traces,
-    // panelTop/Bottom = the control strip, text = printed labels
+    // chassisTop/Bottom = the tolex, grille = behind the mesh, grilleLine = the mesh metal,
+    // panelTop/Bottom = the faceplate, text = printed labels
     using juce::Colour;
     switch (amp)
     {
-        case 0:  return { Colour (0xfff4f5f7), Colour (0xffc9ccd1), Colour (0xffe3e5e8), Colour (0xff4d5158),
-                          Colour (0xffe8eaed), Colour (0xffd3d6da), Colour (0xff35383e), true };    // Clean: matte white
-        case 1:  return { Colour (0xfff1ebe0), Colour (0xffcbc1b0), Colour (0xffe2dacd), Colour (0xff5a4c38),
-                          Colour (0xffe8e1d5), Colour (0xffd2c8b8), Colour (0xff3f3528), true };    // Crunch: warm ivory
-        case 2:  return { Colour (0xff45484e), Colour (0xff1c1d20), Colour (0xff2a2c31), Colour (0xffa9aeb6),
-                          Colour (0xff303237), Colour (0xff222327), Colour (0xffdcdee2), false };   // Distortion: graphite
-        default: return { Colour (0xff423d4d), Colour (0xff1b1922), Colour (0xff292532), Colour (0xffb1a6c8),
-                          Colour (0xff2f2b38), Colour (0xff221f29), Colour (0xffe1dbec), false };   // Solo: slate violet
+        case 0:  return { Colour (0xff26272b), Colour (0xff0e0e10), Colour (0xff17181c), Colour (0xffaab0b8),
+                          Colour (0xffe4e6e9), Colour (0xffa3a7ae), Colour (0xff1a1c20), true };    // Clean: brushed silver
+        case 1:  return { Colour (0xff27241f), Colour (0xff0f0e0c), Colour (0xff1a1713), Colour (0xffa08c66),
+                          Colour (0xffd9b979), Colour (0xff9c7a3c), Colour (0xff24190c), true };    // Crunch: brushed gold
+        case 2:  return { Colour (0xff222226), Colour (0xff0b0b0d), Colour (0xff1a1215), Colour (0xff6c6f78),
+                          Colour (0xff232327), Colour (0xff131316), Colour (0xffdedfe3), false };   // Distortion: black anodised
+        default: return { Colour (0xff252328), Colour (0xff0e0d10), Colour (0xff17151a), Colour (0xffa69c8a),
+                          Colour (0xffe2d7c0), Colour (0xffab9c7c), Colour (0xff261f15), true };    // Solo: champagne
     }
 }
 
 AmpPage::AmpPage (EmberAmpEditor& o, EmberAmpProcessor& p, int a)
     : owner (o), proc (p), amp (a), accent (EmberAmpEditor::ampAccent (a)), theme (themeFor (a))
 {
-    const juce::String knobStyle = "clay";
+    const juce::String knobStyle = "amp";
     std::vector<std::pair<const char*, const char*>> list;
     if (amp != EmberAmpProcessor::clean) list.push_back ({ "drive", "Drive" });
     for (auto kv : { std::pair<const char*, const char*> { "gain", "Gain" }, { "bass", "Bass" }, { "mid", "Middle" }, { "treble", "Treble" },
@@ -942,260 +986,331 @@ void AmpPage::refresh()
 
 void AmpPage::paint (juce::Graphics& g)
 {
+    const float scale = juce::Component::getApproximateScaleFactorForComponent (this);
+    const int w = juce::jmax (1, juce::roundToInt ((float) getWidth() * scale));
+    const int hh = juce::jmax (1, juce::roundToInt ((float) getHeight() * scale));
+    if (cache.getWidth() != w || cache.getHeight() != hh || cacheActive != shownActive || cacheCab != shownCab)
+    {
+        cache = juce::Image (juce::Image::ARGB, w, hh, true);
+        juce::Graphics cg (cache);
+        cg.addTransform (juce::AffineTransform::scale (scale));
+        drawAmp (cg);
+        cacheActive = shownActive;
+        cacheCab = shownCab;
+    }
+    g.drawImage (cache, getLocalBounds().toFloat());
+}
+
+void AmpPage::drawAmp (juce::Graphics& g)
+{
     using namespace juce;
     const auto h = head.toFloat();
     const bool light = theme.lightPanel;
-    const float frameR = 30.0f;
+    const auto ink = theme.text;
+    const auto metal = theme.grilleLine;
 
-    // ---- rubber feet + shadow on the cab
-    g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.55f), h.getCentreX(), h.getBottom(),
-                                       Colours::transparentBlack, h.getCentreX(), h.getBottom() + 26.0f, false));
-    g.fillRect (h.withY (h.getBottom() - 6.0f).withHeight (32.0f).reduced (40.0f, 0.0f));
-    for (float fx : { h.getX() + 110.0f, h.getRight() - 190.0f })
+    // ---- the cabinet the head sits on: a tolex top edge, then dark grille cloth
+    const auto ct = cabTop.toFloat();
     {
-        auto foot = Rectangle<float> (fx, h.getBottom() - 8.0f, 80.0f, 30.0f);
-        g.setGradientFill (ColourGradient (Colour (0xff3b3d48), foot.getX(), foot.getY(), Colour (0xff15161b), foot.getX(), foot.getBottom(), false));
-        g.fillRoundedRectangle (foot, 6.0f);
-        g.setColour (Colours::white.withAlpha (0.12f));
-        g.drawHorizontalLine ((int) foot.getBottom() - 10, foot.getX() + 6.0f, foot.getRight() - 6.0f);
+        g.saveState();
+        g.reduceClipRegion (cabTop);
+        Path cab; cab.addRoundedRectangle (ct.withHeight (ct.getHeight() + 40.0f), 14.0f);   // runs off the bottom
+        g.setGradientFill (ColourGradient (Colour (0xff2a2b30), ct.getX(), ct.getY(), Colour (0xff111215), ct.getX(), ct.getY() + 30.0f, false));
+        g.fillPath (cab);
+        fillTextured (g, cab, tolexTexture());
+        g.setColour (Colours::white.withAlpha (0.14f));
+        g.drawHorizontalLine ((int) ct.getY() + 1, ct.getX() + 14.0f, ct.getRight() - 14.0f);
+
+        const auto cloth = ct.reduced (24.0f, 0.0f).withTrimmedTop (16.0f);
+        Path cl; cl.addRectangle (cloth);
+        g.setColour (Colour (0xff0e0e11));
+        g.fillPath (cl);
+        fillTextured (g, cl, clothTexture(), 0.9f);
+        for (int i = 0; i < 2; ++i)   // speakers showing faintly through the cloth
+        {
+            const float cx = cloth.getX() + cloth.getWidth() * (0.25f + 0.5f * (float) i), rr = cloth.getWidth() * 0.2f;
+            const auto cc = Point<float> (cx, cloth.getBottom() + rr * 0.72f);
+            g.setColour (Colours::black.withAlpha (0.35f));
+            g.fillEllipse (Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (cc));
+            g.setColour (Colours::white.withAlpha (shownCab ? 0.07f : 0.03f));
+            g.drawEllipse (Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (cc), 1.2f);
+        }
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.7f), cloth.getX(), cloth.getY(), Colours::transparentBlack, cloth.getX(), cloth.getY() + 16.0f, false));
+        g.fillRect (cloth.withHeight (16.0f));
+        g.restoreState();
     }
 
-    // ---- sculpted frame: soft top light, darker underside, a crisp rim
-    Path frame; frame.addRoundedRectangle (h, frameR);
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.fillRoundedRectangle (h.translated (0.0f, 6.0f), frameR);
-    g.setGradientFill (ColourGradient (theme.chassisTop, h.getX(), h.getY(), theme.chassisBottom, h.getX(), h.getBottom(), false));
-    g.fillPath (frame);
-    g.setGradientFill (ColourGradient (Colours::white.withAlpha (light ? 0.7f : 0.16f), h.getCentreX(), h.getY(),
-                                       Colours::transparentBlack, h.getCentreX(), h.getY() + 30.0f, false));
-    g.strokePath (frame, PathStrokeType (2.0f));
+    const float R = 12.0f;
+    Path box; box.addRoundedRectangle (h, R);
 
-    // ---- recessed face (the area inside the frame)
+    // ---- shadow, rubber feet, handle
+    DropShadow (Colours::black.withAlpha (0.75f), 34, { 0, 16 }).drawForPath (g, box);
+    for (float fx : { h.getX() + 46.0f, h.getRight() - 46.0f - 74.0f })
+    {
+        const auto foot = Rectangle<float> (fx, h.getBottom() - 6.0f, 74.0f, 20.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff2c2d32), foot.getX(), foot.getY(), Colour (0xff0a0a0c), foot.getX(), foot.getBottom(), false));
+        g.fillRoundedRectangle (foot, 5.0f);
+        g.setColour (Colours::white.withAlpha (0.08f));
+        g.drawHorizontalLine ((int) foot.getBottom() - 6, foot.getX() + 6.0f, foot.getRight() - 6.0f);
+    }
+    {
+        const float hw = jmin (130.0f, h.getWidth() * 0.12f), top = h.getY() - 20.0f;
+        Path strap;
+        strap.startNewSubPath (h.getCentreX() - hw, h.getY() - 4.0f);
+        strap.cubicTo (h.getCentreX() - hw * 0.8f, top, h.getCentreX() + hw * 0.8f, top, h.getCentreX() + hw, h.getY() - 4.0f);
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.strokePath (strap, PathStrokeType (9.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (0.0f, 3.0f));
+        g.setColour (Colour (0xff17181b));
+        g.strokePath (strap, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (Colours::white.withAlpha (0.16f));
+        g.strokePath (strap, PathStrokeType (1.2f), AffineTransform::translation (0.0f, -2.5f));
+        for (float sx : { -1.0f, 1.0f })
+        {
+            const auto capR = Rectangle<float> (40.0f, 13.0f).withCentre ({ h.getCentreX() + sx * hw, h.getY() - 3.0f });
+            g.setGradientFill (ColourGradient (Colour (0xffe6e8eb), capR.getX(), capR.getY(), Colour (0xff6c7077), capR.getX(), capR.getBottom(), false));
+            g.fillRoundedRectangle (capR, 3.0f);
+            g.setColour (Colours::black.withAlpha (0.4f));
+            g.drawRoundedRectangle (capR, 3.0f, 0.8f);
+        }
+    }
+
+    // ---- the tolex box
+    g.setGradientFill (ColourGradient (theme.chassisTop, h.getX(), h.getY(), theme.chassisBottom, h.getX(), h.getBottom(), false));
+    g.fillPath (box);
+    fillTextured (g, box, tolexTexture());
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.22f), h.getCentreX(), h.getY(), Colours::transparentWhite, h.getCentreX(), h.getY() + 6.0f, false));
+    g.strokePath (box, PathStrokeType (1.6f));
+    {
+        Path pipe; pipe.addRoundedRectangle (h.reduced (10.0f), R - 5.0f);
+        g.setColour (Colours::black.withAlpha (0.6f));
+        g.strokePath (pipe, PathStrokeType (1.6f), AffineTransform::translation (0.0f, 1.2f));
+        g.setColour (metal.withAlpha (0.55f));
+        g.strokePath (pipe, PathStrokeType (1.2f));
+    }
+    // metal corner protectors
+    for (auto [cx, cy, dx, dy] : { std::tuple<float, float, float, float> { h.getX(), h.getY(), 1.0f, 1.0f }, { h.getRight(), h.getY(), -1.0f, 1.0f },
+                                   { h.getX(), h.getBottom(), 1.0f, -1.0f }, { h.getRight(), h.getBottom(), -1.0f, -1.0f } })
+    {
+        const auto cr = Rectangle<float> (cx - (dx < 0 ? 26.0f : 3.0f), cy - (dy < 0 ? 26.0f : 3.0f), 29.0f, 29.0f);
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.fillRoundedRectangle (cr.translated (0.0f, 2.0f), 8.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff5a5d64), cr.getX(), cr.getY(), Colour (0xff151619), cr.getRight(), cr.getBottom(), false));
+        g.fillRoundedRectangle (cr, 8.0f);
+        g.setColour (Colours::white.withAlpha (0.22f));
+        g.drawRoundedRectangle (cr.reduced (0.6f), 8.0f, 0.8f);
+        const auto rv = cr.getCentre().translated (dx * 4.0f, dy * 4.0f);
+        g.setGradientFill (ColourGradient (Colour (0xffc9ccd1), rv.x - 2.0f, rv.y - 2.0f, Colour (0xff4a4d53), rv.x + 2.0f, rv.y + 2.0f, false));
+        g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre (rv));
+    }
+
+    // ---- the opening: grille above, faceplate below
     const auto face = grille.getUnion (panel).toFloat();
-    g.setColour (Colours::black.withAlpha (light ? 0.22f : 0.6f));
-    g.fillRoundedRectangle (face.expanded (2.0f), 6.0f);
-    g.setColour (theme.grille);
-    g.fillRect (face);
+    g.setColour (Colours::black.withAlpha (0.85f));
+    g.fillRoundedRectangle (face.expanded (3.0f), 4.0f);
 
     const auto gr = grille.toFloat();
+    const auto ec = gr.getCentre();
+    const float glow = shownActive ? 1.0f : 0.35f;
     g.saveState();
     g.reduceClipRegion (grille);
     {
-        // engraved circuit traces, mirrored left and right
-        const auto ec = gr.getCentre();
-        const float er = jmin (gr.getHeight() * 0.95f, gr.getWidth() * 0.22f);
-        const auto dark = theme.grilleLine.withAlpha (light ? 0.55f : 0.45f);
-        const auto lit  = light ? Colours::white.withAlpha (0.8f) : Colours::black.withAlpha (0.5f);
-        Random rng (17 + amp);
-        for (int side = 0; side < 2; ++side)
-        {
-            const float dir = side == 0 ? -1.0f : 1.0f;
-            const float startX = ec.x + dir * er * 0.80f;
-            const float edgeX  = side == 0 ? gr.getX() + 30.0f : gr.getRight() - 30.0f;
-            Random r2 (rng.nextInt());
-            for (int t = 0; t < 11; ++t)
-            {
-                const float y0 = gr.getY() + gr.getHeight() * (0.10f + 0.80f * (float) t / 10.0f) + (r2.nextFloat() - 0.5f) * 8.0f;
-                Path tr; tr.startNewSubPath (startX, y0);
-                float x = startX, y = y0;
-                const float run1 = (20.0f + r2.nextFloat() * 60.0f);
-                x += dir * run1; tr.lineTo (x, y);
-                const float jog = (r2.nextFloat() - 0.5f) * 70.0f;
-                x += dir * std::abs (jog); y += jog; y = jlimit (gr.getY() + 10.0f, gr.getBottom() - 10.0f, y);
-                tr.lineTo (x, y);
-                const float run2 = jmax (10.0f, std::abs (edgeX - x) * (0.3f + 0.7f * r2.nextFloat()));
-                x += dir * run2; tr.lineTo (x, y);
-                g.setColour (lit);
-                g.strokePath (tr, PathStrokeType (1.2f), AffineTransform::translation (0.0f, 1.0f));
-                g.setColour (dark);
-                g.strokePath (tr, PathStrokeType (1.2f));
-                g.setColour (dark.withMultipliedAlpha (1.4f));
-                g.fillEllipse (Rectangle<float> (5.5f, 5.5f).withCentre ({ x, y }));
-                if (r2.nextFloat() < 0.5f)
-                    g.fillEllipse (Rectangle<float> (3.5f, 3.5f).withCentre ({ x + dir * (14.0f + r2.nextFloat() * 30.0f), y + (r2.nextFloat() - 0.5f) * 30.0f }));
-            }
-        }
+        ColourGradient inside (theme.grille.brighter (0.25f), ec.x, ec.y, theme.grille.darker (0.8f), gr.getRight(), gr.getBottom(), true);
+        g.setGradientFill (inside);
+        g.fillRect (gr);
 
-        // ---- the emblem: stepped rings around a glowing core
-        auto shade = [&] (float rad, float brightTop, float darkBottom)
-        {
-            const auto top = light ? Colours::white.withAlpha (brightTop) : Colours::white.withAlpha (brightTop * 0.25f);
-            g.setGradientFill (ColourGradient (theme.grille.interpolatedWith (Colours::white, light ? brightTop * 0.5f : brightTop * 0.12f), ec.x, ec.y - rad,
-                                               theme.grille.darker (darkBottom), ec.x, ec.y + rad, false));
-            g.fillEllipse (Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre (ec));
-            g.setColour (top);
-            g.drawEllipse (Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre (ec).reduced (0.7f), 1.0f);
-            g.setColour (Colours::black.withAlpha (light ? 0.12f : 0.5f));
-            g.drawEllipse (Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre (ec.translated (0.0f, 1.5f)), 1.0f);
-        };
-        // soft shadow pool
-        g.setGradientFill (ColourGradient (Colours::black.withAlpha (light ? 0.18f : 0.45f), ec.x, ec.y + er * 0.1f, Colours::transparentBlack, ec.x + er * 1.15f, ec.y, true));
-        g.fillEllipse (Rectangle<float> (er * 2.3f, er * 2.3f).withCentre (ec.translated (0.0f, er * 0.08f)));
-        shade (er,         0.75f, 0.10f);
-        // segmented outer band
-        g.setColour ((light ? Colours::black : Colours::white).withAlpha (light ? 0.10f : 0.08f));
+        // valves glowing behind the mesh
         for (int i = 0; i < 6; ++i)
         {
-            Path seg; const float a0 = (float) i / 6.0f * MathConstants<float>::twoPi + 0.2f;
-            seg.addCentredArc (ec.x, ec.y, er * 0.90f, er * 0.90f, 0.0f, a0, a0 + 0.55f, true);
-            g.strokePath (seg, PathStrokeType (er * 0.07f, PathStrokeType::curved, PathStrokeType::butt));
+            const float tx = gr.getX() + gr.getWidth() * (0.10f + 0.16f * (float) i);
+            const auto tube = Rectangle<float> (26.0f, gr.getHeight() * 0.5f).withCentre ({ tx, gr.getY() + gr.getHeight() * 0.58f });
+            g.setGradientFill (ColourGradient (accent.withAlpha (0.42f * glow), tube.getCentreX(), tube.getBottom() - 12.0f,
+                                               accent.withAlpha (0.0f), tube.getCentreX() + 46.0f, tube.getBottom() - 12.0f, true));
+            g.fillEllipse (tube.expanded (40.0f, 10.0f));
+            g.setColour (Colours::white.withAlpha (0.05f));
+            g.fillRoundedRectangle (tube, 12.0f);
+            g.setColour (Colours::white.withAlpha (0.10f));
+            g.drawRoundedRectangle (tube, 12.0f, 1.0f);
+            g.setColour (accent.withAlpha (0.75f * glow).brighter (0.6f));
+            g.fillRoundedRectangle (Rectangle<float> (6.0f, 10.0f).withCentre ({ tube.getCentreX(), tube.getBottom() - 16.0f }), 2.0f);
         }
-        shade (er * 0.76f, 0.95f, 0.16f);
-        // dotted tick ring
-        g.setColour ((light ? Colours::black : Colours::white).withAlpha (light ? 0.35f : 0.3f));
-        for (int i = 0; i < 72; ++i)
-        {
-            const float a = (float) i / 72.0f * MathConstants<float>::twoPi;
-            if (std::fmod ((float) i, 18.0f) < 4.0f) continue;   // gaps
-            const float rr = er * 0.68f;
-            g.fillRect (Rectangle<float> (1.6f, 3.2f).withCentre ({ ec.x + rr * std::sin (a), ec.y - rr * std::cos (a) }));
-        }
-        shade (er * 0.58f, 1.0f, 0.20f);
-        // fine radial grooves around the core
-        g.setColour ((light ? Colours::black : Colours::white).withAlpha (0.10f));
-        for (int i = 0; i < 120; ++i)
-        {
-            const float a = (float) i / 120.0f * MathConstants<float>::twoPi;
-            g.drawLine (ec.x + er * 0.44f * std::sin (a), ec.y - er * 0.44f * std::cos (a), ec.x + er * 0.53f * std::sin (a), ec.y - er * 0.53f * std::cos (a), 0.6f);
-        }
-        shade (er * 0.42f, 0.9f, 0.25f);
 
-        // the core: a glass orb lit from inside in the amp's colour
-        const float cr = er * 0.33f;
-        const float glow = shownActive ? 1.0f : 0.45f;
-        g.setGradientFill (ColourGradient (accent.withAlpha (0.55f * glow), ec.x, ec.y, accent.withAlpha (0.0f), ec.x + cr * 1.9f, ec.y, true));
-        g.fillEllipse (Rectangle<float> (cr * 3.8f, cr * 3.8f).withCentre (ec));
-        ColourGradient orb (accent.brighter (0.9f).withMultipliedBrightness (0.6f + 0.4f * glow), ec.x - cr * 0.15f, ec.y - cr * 0.2f,
-                            accent.darker (1.6f), ec.x + cr, ec.y + cr, true);
-        orb.addColour (0.55, accent.withMultipliedBrightness (0.55f + 0.45f * glow));
-        g.setGradientFill (orb);
-        g.fillEllipse (Rectangle<float> (cr * 2.0f, cr * 2.0f).withCentre (ec));
-        // filaments
-        g.setColour (Colours::white.withAlpha (0.55f * glow));
-        for (float a : { -0.55f, 0.6f, 2.9f })
-            g.drawLine (ec.x, ec.y, ec.x + cr * 0.8f * std::sin (a), ec.y - cr * 0.8f * std::cos (a), 1.1f);
-        g.fillEllipse (Rectangle<float> (4.0f, 4.0f).withCentre (ec));
-        // glass reflections
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.55f), ec.x - cr * 0.3f, ec.y - cr * 0.85f,
-                                           Colours::white.withAlpha (0.0f), ec.x - cr * 0.3f, ec.y - cr * 0.1f, false));
-        g.fillEllipse (Rectangle<float> (cr * 1.2f, cr * 0.75f).withCentre (ec.translated (-cr * 0.18f, -cr * 0.52f)));
-        g.setColour (Colours::black.withAlpha (0.45f));
-        g.drawEllipse (Rectangle<float> (cr * 2.0f, cr * 2.0f).withCentre (ec), 1.2f);
+        // expanded-metal mesh: a lattice of diamonds with lit upper strands
+        Path mesh;
+        const float cw = 28.0f, ch = 15.0f;
+        int row = 0;
+        for (float y = gr.getY() - ch; y < gr.getBottom() + ch; y += ch * 0.5f, ++row)
+            for (float x = gr.getX() - cw + ((row % 2) ? cw * 0.5f : 0.0f); x < gr.getRight() + cw; x += cw)
+            {
+                mesh.startNewSubPath (x, y - ch * 0.5f);
+                mesh.lineTo (x + cw * 0.5f, y);
+                mesh.lineTo (x, y + ch * 0.5f);
+                mesh.lineTo (x - cw * 0.5f, y);
+                mesh.closeSubPath();
+            }
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.strokePath (mesh, PathStrokeType (3.6f), AffineTransform::translation (0.0f, 1.6f));
+        g.setColour (metal.darker (0.6f));
+        g.strokePath (mesh, PathStrokeType (3.0f));
+        g.setColour (metal.withAlpha (0.8f));
+        g.strokePath (mesh, PathStrokeType (1.0f), AffineTransform::translation (0.0f, -0.9f));
+
+        // the opening's inner shadow
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.75f), gr.getX(), gr.getY(), Colours::transparentBlack, gr.getX(), gr.getY() + 22.0f, false));
+        g.fillRect (gr.withHeight (22.0f));
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.5f), gr.getX(), gr.getY(), Colours::transparentBlack, gr.getX() + 18.0f, gr.getY(), false));
+        g.fillRect (gr.withWidth (18.0f));
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.5f), gr.getRight(), gr.getY(), Colours::transparentBlack, gr.getRight() - 18.0f, gr.getY(), false));
+        g.fillRect (gr.withLeft (gr.getRight() - 18.0f));
     }
-    // top inner shadow of the recess
-    g.setGradientFill (ColourGradient (Colours::black.withAlpha (light ? 0.16f : 0.4f), gr.getX(), gr.getY(), Colours::transparentBlack, gr.getX(), gr.getY() + 14.0f, false));
-    g.fillRect (gr.withHeight (14.0f));
     g.restoreState();
 
-    // ---- control strip: a separate plate below the face
-    const auto pn = panel.toFloat();
-    g.setGradientFill (ColourGradient (theme.panelTop, pn.getX(), pn.getY(), theme.panelBottom, pn.getX(), pn.getBottom(), false));
-    g.fillRect (pn);
-    g.setColour (Colours::black.withAlpha (light ? 0.25f : 0.6f));
-    g.drawHorizontalLine ((int) pn.getY(), pn.getX(), pn.getRight());
-    g.setColour (Colours::white.withAlpha (light ? 0.9f : 0.08f));
-    g.drawHorizontalLine ((int) pn.getY() + 1, pn.getX(), pn.getRight());
-    // three-dot marks in the corners
-    g.setColour (theme.text.withAlpha (0.5f));
-    for (auto p : { pn.getTopRight().translated (-22.0f, 16.0f), pn.getBottomLeft().translated (16.0f, -16.0f) })
-        for (auto o : { Point<float> (0.0f, 0.0f), Point<float> (6.0f, 3.0f), Point<float> (2.0f, 7.0f) })
-            g.fillEllipse (Rectangle<float> (3.0f, 3.0f).withCentre (p + o));
+    // ---- the round badge: a metal bezel around a perforated port, lit from inside
+    {
+        const float br = jmin (gr.getHeight() * 0.42f, gr.getWidth() * 0.16f);
+        Path disc; disc.addEllipse (Rectangle<float> (br * 2.0f, br * 2.0f).withCentre (ec));
+        DropShadow (Colours::black.withAlpha (0.8f), 18, { 0, 6 }).drawForPath (g, disc);
+        g.setGradientFill (ColourGradient (theme.panelTop.brighter (0.25f), ec.x - br * 0.4f, ec.y - br, theme.panelBottom.darker (0.5f), ec.x + br * 0.4f, ec.y + br, false));
+        g.fillPath (disc);
+        g.setColour (Colours::white.withAlpha (0.35f));
+        g.drawEllipse (Rectangle<float> (br * 2.0f, br * 2.0f).withCentre (ec).reduced (0.7f), 1.0f);
 
-    const auto ink = theme.text;
+        const float ir = br * 0.80f;
+        g.setColour (Colours::black.withAlpha (0.8f));
+        g.fillEllipse (Rectangle<float> (ir * 2.0f + 3.0f, ir * 2.0f + 3.0f).withCentre (ec));
+        g.setColour (Colour (0xff141518));
+        g.fillEllipse (Rectangle<float> (ir * 2.0f, ir * 2.0f).withCentre (ec));
+        const float step = 5.2f;
+        for (float yy = ec.y - ir; yy <= ec.y + ir; yy += step)
+            for (float xx = ec.x - ir + (std::fmod ((yy - ec.y + ir) / step, 2.0f) < 1.0f ? 0.0f : step * 0.5f); xx <= ec.x + ir; xx += step)
+            {
+                const float d = std::hypot (xx - ec.x, yy - ec.y) / ir;
+                if (d > 0.94f) continue;
+                const float lit = glow * std::pow (1.0f - d, 1.3f);
+                g.setColour (Colour (0xff050506).interpolatedWith (accent.brighter (0.3f), jlimit (0.0f, 1.0f, lit * 0.95f)));
+                g.fillEllipse (Rectangle<float> (2.6f, 2.6f).withCentre ({ xx, yy }));
+            }
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.7f), ec.x, ec.y - ir, Colours::transparentBlack, ec.x, ec.y - ir * 0.6f, false));
+        g.fillEllipse (Rectangle<float> (ir * 2.0f, ir * 2.0f).withCentre (ec));
+
+        // wordmark across the port
+        const auto plate = Rectangle<float> (ir * 1.7f, br * 0.34f).withCentre (ec);
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (plate.translated (0.0f, 2.0f), 3.0f);
+        g.setGradientFill (ColourGradient (theme.panelTop.brighter (0.2f), plate.getX(), plate.getY(), theme.panelBottom, plate.getX(), plate.getBottom(), false));
+        g.fillRoundedRectangle (plate, 3.0f);
+        g.setColour (Colours::white.withAlpha (0.3f));
+        g.drawRoundedRectangle (plate.reduced (0.5f), 3.0f, 0.8f);
+        g.setColour (ink.withAlpha (0.92f));
+        g.setFont (spaced (plate.getHeight() * 0.56f, true, 0.42f));
+        g.drawText ("EMBER", plate, Justification::centred);
+        g.setColour (Colours::white.withAlpha (0.55f));
+        g.setFont (spaced (9.0f, true, 0.5f));
+        g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), Rectangle<float> (ir * 2.0f, 14.0f).withCentre (ec.translated (0.0f, ir * 0.62f)), Justification::centred);
+    }
+
+    // ---- the faceplate
+    const auto pn = panel.toFloat();
+    fillBrushed (g, pn, theme.panelTop, theme.panelBottom, light ? 0.045f : 0.02f);
+    g.setColour (Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine ((int) pn.getY(), pn.getX(), pn.getRight());
+    g.setColour (Colours::white.withAlpha (light ? 0.75f : 0.10f));
+    g.drawHorizontalLine ((int) pn.getY() + 1, pn.getX(), pn.getRight());
+    g.setColour (Colours::black.withAlpha (0.35f));
+    g.drawHorizontalLine ((int) pn.getBottom() - 1, pn.getX(), pn.getRight());
+    for (auto sp : { pn.getTopLeft().translated (12.0f, 12.0f), pn.getTopRight().translated (-12.0f, 12.0f),
+                     pn.getBottomLeft().translated (12.0f, -12.0f), pn.getBottomRight().translated (-12.0f, -12.0f) })
+    {
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.fillEllipse (Rectangle<float> (8.0f, 8.0f).withCentre (sp.translated (0.0f, 0.8f)));
+        g.setGradientFill (ColourGradient (Colour (0xffe4e6e9), sp.x - 3.0f, sp.y - 3.0f, Colour (0xff6f737a), sp.x + 3.0f, sp.y + 3.0f, false));
+        g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre (sp));
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.drawLine (sp.x - 2.4f, sp.y + 1.2f, sp.x + 2.4f, sp.y - 1.2f, 1.0f);
+    }
 
     // input jack with a cable running down off the amp
-    const auto jack = Point<float> (pn.getX() + 58.0f, pn.getCentreY() + 4.0f);
-    const auto cableCol = light ? Colour (0xffe9eaec) : Colour (0xff3a3c42);
-    Path cable;
-    cable.startNewSubPath (jack.translated (0.0f, 14.0f));
-    cable.cubicTo (jack.translated (0.0f, 60.0f), jack.translated (-6.0f, (float) cabTop.getY() - jack.y + 40.0f),
-                   jack.translated (-60.0f, (float) cabTop.getY() - jack.y + 70.0f));
-    g.setColour (Colours::black.withAlpha (0.35f));
-    g.strokePath (cable, PathStrokeType (11.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (3.0f, 4.0f));
-    g.setColour (cableCol.darker (0.25f));
-    g.strokePath (cable, PathStrokeType (10.0f, PathStrokeType::curved, PathStrokeType::rounded));
-    g.setColour (cableCol);
-    g.strokePath (cable, PathStrokeType (6.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (-1.2f, 0.0f));
-    // plug barrel
-    auto plug = Rectangle<float> (16.0f, 26.0f).withCentre (jack.translated (0.0f, 4.0f));
-    g.setGradientFill (ColourGradient (cableCol.brighter (0.2f), plug.getX(), plug.getY(), cableCol.darker (0.35f), plug.getRight(), plug.getY(), false));
-    g.fillRoundedRectangle (plug, 5.0f);
-    g.setColour (Colours::black.withAlpha (0.3f));
-    g.drawRoundedRectangle (plug, 5.0f, 0.8f);
-    g.setGradientFill (ColourGradient (Colour (0xffd5d7db), jack.x - 9.0f, jack.y, Colour (0xff7d8086), jack.x + 9.0f, jack.y, false));
-    g.fillEllipse (Rectangle<float> (18.0f, 8.0f).withCentre (jack.translated (0.0f, -9.0f)));
-    g.setColour (ink.withAlpha (0.7f));
-    g.setFont (spaced (8.5f, false, 0.5f));
-    g.drawText ("INPUT", Rectangle<float> (60.0f, 12.0f).withCentre (jack.translated (0.0f, -26.0f)), Justification::centred);
-
-    // power toggle with the pilot light, then the wordmark
-    const auto sw = Point<float> (pn.getRight() - 170.0f, pn.getCentreY() + 4.0f);
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.fillEllipse (Rectangle<float> (14.0f, 14.0f).withCentre (sw.translated (0.0f, 8.0f)));
-    g.setGradientFill (ColourGradient (Colour (0xffe8e9eb), sw.x - 4.0f, sw.y, Colour (0xff6d7076), sw.x + 4.0f, sw.y, false));
-    g.fillRoundedRectangle (Rectangle<float> (6.0f, 22.0f).withCentre (sw.translated (0.0f, -4.0f)), 3.0f);
-    g.setColour (Colour (0xff1b1c1f));
-    g.fillEllipse (Rectangle<float> (12.0f, 12.0f).withCentre (sw.translated (0.0f, 8.0f)));
-    for (int i = 0; i < 3; ++i)
+    const auto jack = Point<float> (pn.getX() + 58.0f, pn.getCentreY() + 8.0f);
     {
-        const auto led = Point<float> (sw.x + 18.0f + (float) i * 9.0f, sw.y + 2.0f);
+        Path cable;
+        cable.startNewSubPath (jack.translated (0.0f, 14.0f));
+        cable.cubicTo (jack.translated (0.0f, 60.0f), jack.translated (-6.0f, (float) cabTop.getY() - jack.y + 40.0f),
+                       jack.translated (-60.0f, (float) cabTop.getY() - jack.y + 70.0f));
+        g.setColour (Colours::black.withAlpha (0.45f));
+        g.strokePath (cable, PathStrokeType (11.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (3.0f, 4.0f));
+        g.setColour (Colour (0xff0d0d0f));
+        g.strokePath (cable, PathStrokeType (10.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (Colours::white.withAlpha (0.14f));
+        g.strokePath (cable, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (-2.5f, 0.0f));
+        // chrome nut, then the plug
+        g.setGradientFill (ColourGradient (Colour (0xfff0f1f3), jack.x - 12.0f, jack.y - 12.0f, Colour (0xff5d6067), jack.x + 12.0f, jack.y + 12.0f, false));
+        g.fillEllipse (Rectangle<float> (26.0f, 26.0f).withCentre (jack));
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.drawEllipse (Rectangle<float> (26.0f, 26.0f).withCentre (jack), 0.8f);
+        auto plug = Rectangle<float> (14.0f, 30.0f).withCentre (jack.translated (0.0f, 8.0f));
+        g.setGradientFill (ColourGradient (Colour (0xff3a3c41), plug.getX(), plug.getY(), Colour (0xff0b0b0d), plug.getRight(), plug.getY(), false));
+        g.fillRoundedRectangle (plug, 4.0f);
+        g.setColour (Colours::white.withAlpha (0.18f));
+        g.drawRoundedRectangle (plug, 4.0f, 0.7f);
+        g.setColour (ink.withAlpha (0.8f));
+        g.setFont (spaced (9.0f, true, 0.4f));
+        g.drawText ("INPUT", Rectangle<float> (60.0f, 12.0f).withCentre (jack.translated (0.0f, -26.0f)), Justification::centred);
+    }
+
+    // standby + power toggles and the jewel pilot lamp
+    {
+        const float sx0 = pn.getRight() - 160.0f, sy = pn.getCentreY() + 6.0f;
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto sw = Point<float> (sx0 + (float) i * 42.0f, sy);
+            g.setColour (ink.withAlpha (0.8f));
+            g.setFont (spaced (8.0f, true, 0.3f));
+            g.drawText (i == 0 ? "ON" : "POWER", Rectangle<float> (50.0f, 10.0f).withCentre (sw.translated (0.0f, -26.0f)), Justification::centred);
+            g.drawText (i == 0 ? "STANDBY" : "OFF", Rectangle<float> (50.0f, 10.0f).withCentre (sw.translated (0.0f, 26.0f)), Justification::centred);
+            g.setGradientFill (ColourGradient (Colour (0xffeceef0), sw.x - 8.0f, sw.y - 8.0f, Colour (0xff5d6067), sw.x + 8.0f, sw.y + 8.0f, false));
+            g.fillEllipse (Rectangle<float> (17.0f, 17.0f).withCentre (sw));
+            g.setColour (Colours::black.withAlpha (0.5f));
+            g.drawEllipse (Rectangle<float> (17.0f, 17.0f).withCentre (sw), 0.8f);
+            Path bat;   // the bat lever, thrown up (on)
+            bat.addRoundedRectangle (Rectangle<float> (6.0f, 18.0f).withCentre (sw.translated (0.0f, -8.0f)), 3.0f);
+            g.setColour (Colours::black.withAlpha (0.35f));
+            g.fillPath (bat, AffineTransform::translation (1.5f, 2.0f));
+            g.setGradientFill (ColourGradient (Colour (0xfff7f8f9), sw.x - 3.0f, sw.y, Colour (0xff80848b), sw.x + 3.0f, sw.y, false));
+            g.fillPath (bat);
+        }
+        const auto lamp = Point<float> (pn.getRight() - 52.0f, sy);
         if (shownActive)
         {
-            g.setColour (accent.withAlpha (0.35f));
-            g.fillEllipse (Rectangle<float> (9.0f, 9.0f).withCentre (led));
+            g.setGradientFill (ColourGradient (accent.withAlpha (0.55f), lamp.x, lamp.y, accent.withAlpha (0.0f), lamp.x + 30.0f, lamp.y, true));
+            g.fillEllipse (Rectangle<float> (60.0f, 60.0f).withCentre (lamp));
         }
-        g.setColour (shownActive ? accent.brighter (0.5f) : ink.withAlpha (0.25f));
-        g.fillEllipse (Rectangle<float> (4.0f, 4.0f).withCentre (led));
+        g.setGradientFill (ColourGradient (Colour (0xffeceef0), lamp.x - 14.0f, lamp.y - 14.0f, Colour (0xff4c4f55), lamp.x + 14.0f, lamp.y + 14.0f, false));
+        g.fillEllipse (Rectangle<float> (30.0f, 30.0f).withCentre (lamp));
+        ColourGradient jewel (shownActive ? accent.brighter (0.9f) : accent.darker (1.5f), lamp.x - 3.0f, lamp.y - 4.0f,
+                              shownActive ? accent.darker (0.4f) : Colour (0xff101012), lamp.x + 10.0f, lamp.y + 10.0f, true);
+        g.setGradientFill (jewel);
+        g.fillEllipse (Rectangle<float> (21.0f, 21.0f).withCentre (lamp));
+        g.setColour (Colours::white.withAlpha (shownActive ? 0.8f : 0.3f));
+        g.fillEllipse (Rectangle<float> (5.0f, 4.0f).withCentre (lamp.translated (-3.5f, -4.0f)));
     }
-    g.setColour (ink.withAlpha (0.85f));
-    g.setFont (spaced (13.0f, true, 0.5f));
-    g.drawText ("EMBER", Rectangle<float> (pn.getRight() - 120.0f, pn.getCentreY() - 14.0f, 100.0f, 18.0f), Justification::centredLeft);
-    g.setColour (ink.withAlpha (0.55f));
-    g.setFont (spaced (8.5f, false, 0.5f));
-    g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), Rectangle<float> (pn.getRight() - 120.0f, pn.getCentreY() + 6.0f, 100.0f, 14.0f), Justification::centredLeft);
-
-    // ---- cabinet top below the head
-    const auto ct = cabTop.toFloat();
-    g.setGradientFill (ColourGradient (Colour (0xffcfd1d5), ct.getX(), ct.getY(), Colour (0xff9fa2a8), ct.getX(), ct.getY() + 18.0f, false));
-    g.fillRect (ct.withHeight (18.0f));
-    g.setColour (Colours::white.withAlpha (0.6f));
-    g.drawHorizontalLine ((int) ct.getY(), ct.getX(), ct.getRight());
-    auto body = ct.withTrimmedTop (18.0f);
-    g.setGradientFill (ColourGradient (Colour (0xff4a4c51), body.getX(), body.getY(), Colour (0xff2a2b2f), body.getX(), body.getBottom(), false));
-    g.fillRect (body);
-    g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.45f), body.getX(), body.getY(), Colours::transparentBlack, body.getX(), body.getY() + 10.0f, false));
-    g.fillRect (body.withHeight (10.0f));
-    g.saveState();
-    g.reduceClipRegion (body.toNearestInt());
-    for (int i = 0; i < 2; ++i)   // speakers peeking up from below
-    {
-        const float cx = body.getX() + body.getWidth() * (0.25f + 0.5f * (float) i), rr = body.getWidth() * 0.2f;
-        const auto cc = Point<float> (cx, body.getBottom() + rr * 0.78f);
-        g.setGradientFill (ColourGradient (Colour (0xff1a1b1e), cc.x, cc.y - rr, Colour (0xff2c2d31), cc.x, cc.y, false));
-        g.fillEllipse (Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (cc));
-        g.setColour (Colours::white.withAlpha (shownCab ? 0.10f : 0.04f));
-        g.drawEllipse (Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (cc), 1.5f);
-    }
-    g.restoreState();
-
 }
 
 void AmpPage::resized()
 {
+    cache = {};
     auto r = getLocalBounds();
     cabTop = r.removeFromBottom (110);
-    r.removeFromBottom (24);                                   // space for the feet
-    head = r.reduced (30, 6);
+    r.removeFromBottom (18);                                   // space for the feet
+    head = r.reduced (30, 6).withTrimmedTop (18);              // and the handle
 
-    auto inner = head.reduced (34, 32);
-    panel  = inner.removeFromBottom (juce::jmax (120, juce::roundToInt ((float) inner.getHeight() * 0.36f)));
-    grille = inner;
+    auto inner = head.reduced (30, 28);
+    panel  = inner.removeFromBottom (juce::jmax (120, juce::roundToInt ((float) inner.getHeight() * 0.40f)));
+    grille = inner.withTrimmedBottom (6);
 
-    // knobs across the panel, between the input jack and the pilot light
-    auto kr = panel.withTrimmedLeft (100).withTrimmedRight (180).reduced (0, 8);
+    // knobs across the faceplate, between the input jack and the power switches
+    auto kr = panel.withTrimmedLeft (100).withTrimmedRight (190).reduced (0, 6);
     const int kw = kr.getWidth() / knobs.size();
     for (auto* k : knobs)
-        k->setBounds (kr.removeFromLeft (kw).reduced (4, 0));
+        k->setBounds (kr.removeFromLeft (kw).reduced (2, 0));
 
     // cab strip: [CAB] cab · mic · position · distance [EDIT CAB] | IR name [LOAD IR] [CLEAR]
     auto strip = cabTop.withTrimmedTop (22).withTrimmedBottom (4).reduced (60, 0).withTrimmedLeft (60);   // clear of the cable
@@ -2550,35 +2665,22 @@ void EmberAmpEditor::saveStandaloneState (bool includeDevice)
 void EmberAmpEditor::paint (juce::Graphics& g)
 {
     using namespace juce;
-    const auto b = getLocalBounds().toFloat();
 
-    // stage: near-black with a soft spotlight behind the amp
-    // night sky: deep indigo with a scatter of stars (rendered once per window size)
+    // dark studio: charcoal with a soft pool of light and a faint violet haze behind the amp (rendered once per size)
     if (starfield.getWidth() != getWidth() || starfield.getHeight() != getHeight())
     {
         starfield = Image (Image::RGB, jmax (1, getWidth()), jmax (1, getHeight()), false);
         Graphics sg (starfield);
         const auto sb = starfield.getBounds().toFloat();
-        ColourGradient sky (Colour (0xff141634), sb.getCentreX(), sb.getHeight() * 0.35f, Colour (0xff05060f), sb.getRight(), sb.getBottom(), true);
-        sky.addColour (0.5, Colour (0xff0c0d22));
-        sg.setGradientFill (sky);
+        ColourGradient room (Colour (0xff1c1b21), sb.getCentreX(), sb.getHeight() * 0.48f, Colour (0xff050506), sb.getRight(), sb.getBottom(), true);
+        room.addColour (0.55, Colour (0xff0d0d10));
+        sg.setGradientFill (room);
         sg.fillAll();
-        Random rng (42);
-        const int count = (int) (sb.getWidth() * sb.getHeight() / 900.0f);
-        for (int i = 0; i < count; ++i)
-        {
-            const float x = rng.nextFloat() * sb.getWidth(), y = rng.nextFloat() * sb.getHeight();
-            const float m = rng.nextFloat();
-            const float size = m > 0.985f ? 2.4f : m > 0.9f ? 1.5f : 1.0f;
-            const float alpha = 0.15f + 0.6f * rng.nextFloat() * (size > 1.4f ? 1.0f : 0.6f);
-            if (size > 2.0f)
-            {
-                sg.setGradientFill (ColourGradient (Colours::white.withAlpha (0.35f), x, y, Colours::white.withAlpha (0.0f), x + 6.0f, y, true));
-                sg.fillEllipse (x - 6.0f, y - 6.0f, 12.0f, 12.0f);
-            }
-            sg.setColour (Colour (0xffdfe4ff).withAlpha (alpha));
-            sg.fillEllipse (x - size * 0.5f, y - size * 0.5f, size, size);
-        }
+        sg.setGradientFill (ColourGradient (Colour (0xff7b5cff).withAlpha (0.09f), sb.getCentreX(), sb.getHeight() * 0.5f,
+                                            Colour (0xff7b5cff).withAlpha (0.0f), sb.getCentreX() + sb.getWidth() * 0.45f, sb.getHeight() * 0.5f, true));
+        sg.fillAll();
+        Path all; all.addRectangle (sb);
+        fillTextured (sg, all, tolexTexture(), 0.35f);
     }
     g.drawImageAt (starfield, 0, 0);
 

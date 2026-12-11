@@ -112,6 +112,11 @@ private:
 
     juce::Rectangle<int> head, grille, panel, cabTop;
     bool shownActive = false, shownCab = true;
+
+    // the amp is drawn once per size and state, then blitted: knob drags repaint this page a lot
+    void drawAmp (juce::Graphics&);
+    juce::Image cache;
+    bool cacheActive = false, cacheCab = true;
 };
 
 //==============================================================================

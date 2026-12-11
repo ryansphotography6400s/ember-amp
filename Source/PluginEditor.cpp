@@ -513,12 +513,12 @@ void EmberLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w,
 
     if (style == "stomp")
     {
-        const float kr = radius * 0.66f;
+        const float kr = radius * 0.8f;
         g.setColour (Colours::white.withAlpha (0.55f));
         for (int i = 0; i <= 10; ++i)
         {
             const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
-            const float r0 = kr + 3.0f, r1 = kr + (i % 5 == 0 ? 8.0f : 6.0f);
+            const float r0 = kr + 1.5f, r1 = jmin (radius + 1.0f, kr + (i % 5 == 0 ? 6.0f : 4.5f));
             g.drawLine (c.x + r0 * std::sin (a), c.y - r0 * std::cos (a), c.x + r1 * std::sin (a), c.y - r1 * std::cos (a), i % 5 == 0 ? 1.3f : 0.9f);
         }
         for (int i = 3; i >= 1; --i)
@@ -1582,21 +1582,12 @@ void PedalUnit::resized()
     r.removeFromBottom (18);                                 // LED
     nameArea = r.removeFromBottom (24).toFloat();
     r.removeFromBottom (2);
-    // knobs all the same size on every pedal: one cell = half the width, half the height.
-    // one knob centred; two side by side; three = two on top and one below
+    // knobs in one row, every one the same big size: each takes a third of the width
     const int n = knobs.size();
-    const int cellW = r.getWidth() / 2, cellH = r.getHeight() / 2;
-    auto block = r.withSizeKeepingCentre (r.getWidth(), n == 3 ? cellH * 2 : cellH);
-    auto top = block.removeFromTop (cellH);
-    if (n == 1)
-        knobs[0]->setBounds (top.withSizeKeepingCentre (cellW, cellH));
-    else if (n >= 2)
-    {
-        knobs[0]->setBounds (top.removeFromLeft (cellW));
-        knobs[1]->setBounds (top.removeFromLeft (cellW));
-        if (n >= 3)
-            knobs[2]->setBounds (block.withSizeKeepingCentre (cellW, cellH));
-    }
+    const int cellW = r.getWidth() / 3, cellH = juce::jmin (r.getHeight(), 100);
+    auto row = r.withSizeKeepingCentre (cellW * n, cellH);
+    for (auto* k : knobs)
+        k->setBounds (row.removeFromLeft (cellW));
 }
 
 //==============================================================================
@@ -1688,7 +1679,6 @@ void PedalsPage::resized()
 {
     cache = {};
     // two rows: 5 pedals before the amp, 3 after it.
-    // Pedals keep a compact stompbox shape (about 1.6 times as tall as wide).
     auto r = getLocalBounds().reduced (24, 4);
     const int rowGap = 26;
     const int rowH = (r.getHeight() - rowGap - 20) / 2;
@@ -1698,7 +1688,7 @@ void PedalsPage::resized()
     row2 = r.removeFromTop (rowH);
 
     const int pedalH = rowH - 6;
-    const int pedalW = juce::jmin (juce::roundToInt ((float) pedalH / 1.6f), (row1.getWidth() - 4 * 26) / 5);
+    const int pedalW = juce::jmin (200, (row1.getWidth() - 4 * 26) / 5);   // wide enough for three full-size knobs in a row
     const int gap = 26;
     auto place = [&] (juce::Rectangle<int> row, std::initializer_list<juce::Component*> items, int extraLeft)
     {

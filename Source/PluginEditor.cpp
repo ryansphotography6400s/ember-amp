@@ -1349,13 +1349,27 @@ void AmpPage::drawAmp (juce::Graphics& g)
     // the maker's mark, printed on the faceplate's right corner
     {
         const auto area = Rectangle<float> (pn.getRight() - 136.0f, pn.getY() + 12.0f, 112.0f, pn.getHeight() - 24.0f);
-        Font lf (FontOptions ("Avenir Next", 34.0f, Font::bold));
-        lf.setExtraKerningFactor (-0.02f);
-        g.setColour (ink.withAlpha (0.9f));
+        // engraved caps: Copperplate on the Mac, Copperplate Gothic on Windows, else the default bold
+        static const juce::String face = []
+        {
+            const auto names = Font::findAllTypefaceNames();
+            for (auto* n : { "Copperplate", "Copperplate Gothic Bold" })
+                if (names.contains (n)) return juce::String (n);
+            return juce::String();
+        }();
+        Font lf (face.isNotEmpty() ? FontOptions (face, 26.0f, Font::bold) : FontOptions (26.0f, Font::bold));
+        lf.setExtraKerningFactor (0.12f);
         g.setFont (lf);
-        g.drawText ("ember", area.withHeight (40.0f).withCentre (area.getCentre().translated (0.0f, -8.0f)), Justification::centred);
+        const auto wordArea = area.withHeight (34.0f).withCentre (area.getCentre().translated (0.0f, -8.0f));
+        // stamped into the plate: a lit lower lip, then the dark cut
+        g.setColour (Colours::white.withAlpha (light ? 0.7f : 0.18f));
+        g.drawText ("EMBER", wordArea.translated (0.0f, 1.0f), Justification::centred);
+        g.setColour (ink.withAlpha (0.9f));
+        g.drawText ("EMBER", wordArea, Justification::centred);
         g.setColour (ink.withAlpha (0.65f));
-        g.setFont (spaced (9.0f, true, 0.45f));
+        Font nf (face.isNotEmpty() ? FontOptions (face, 10.0f, Font::bold) : FontOptions (10.0f, Font::bold));
+        nf.setExtraKerningFactor (0.3f);
+        g.setFont (nf);
         g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), area.withHeight (12.0f).withCentre (area.getCentre().translated (0.0f, 18.0f)), Justification::centred);
     }
 }

@@ -1258,57 +1258,37 @@ void AmpPage::drawAmp (juce::Graphics& g)
     }
     g.restoreState();
 
-    // ---- raised chrome logo across the grille, on a dark backing plate, with the model name below
+    // ---- a small satin-metal logo mounted on the mesh, with the model name in fine print below
     {
-        const float lh = jmin (gr.getHeight() * 0.42f, 120.0f);
+        const float lh = jmin (gr.getHeight() * 0.2f, 50.0f);
         Font lf (FontOptions ("Avenir Next", lh, Font::bold));
-        lf.setExtraKerningFactor (0.02f);
+        lf.setExtraKerningFactor (0.04f);
         GlyphArrangement ga;
         ga.addLineOfText (lf, "ember", 0.0f, 0.0f);
         Path word;
         ga.createPath (word);
         const auto wb = word.getBounds();
-        word.applyTransform (AffineTransform::translation (ec.x - wb.getCentreX(), ec.y - lh * 0.06f - wb.getCentreY()));
+        word.applyTransform (AffineTransform::translation (ec.x - wb.getCentreX(), ec.y - lh * 0.15f - wb.getCentreY()));
         const auto lb = word.getBounds();
 
-        // backing plate
-        const auto back = lb.expanded (lh * 0.28f, lh * 0.2f);
-        DropShadow (Colours::black.withAlpha (0.85f), 16, { 0, 6 }).drawForRectangle (g, back.toNearestInt());
-        g.setGradientFill (ColourGradient (Colour (0xff1c1d21), back.getX(), back.getY(), Colour (0xff050506), back.getX(), back.getBottom(), false));
-        g.fillRoundedRectangle (back, 8.0f);
-        g.setColour (Colours::white.withAlpha (0.12f));
-        g.drawRoundedRectangle (back.reduced (0.5f), 8.0f, 1.0f);
-        g.setGradientFill (ColourGradient (accent.withAlpha (0.18f * glow), back.getCentreX(), back.getBottom(), accent.withAlpha (0.0f), back.getCentreX(), back.getY(), false));
-        g.fillRoundedRectangle (back.reduced (2.0f), 7.0f);
+        // a soft dark pool behind the badge so the mesh doesn't run through the letters
+        const auto pool = lb.expanded (lh * 0.9f, lh * 0.55f).withBottom (lb.getBottom() + lh * 0.75f);
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.7f), pool.getCentreX(), pool.getCentreY(),
+                                           Colours::transparentBlack, pool.getRight(), pool.getCentreY(), true));
+        g.fillEllipse (pool);
 
-        // the letters: cast shadow, a dark edge, chrome face with a horizon, a lit top rim
-        g.setColour (Colours::black.withAlpha (0.75f));
-        g.fillPath (word, AffineTransform::translation (2.0f, 4.0f));
-        g.setColour (Colour (0xff1a1b1e));
-        g.strokePath (word, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        ColourGradient chrome (Colour (0xfffbfbfc), 0.0f, lb.getY(), Colour (0xff8e939b), 0.0f, lb.getBottom(), false);
-        chrome.addColour (0.42, Colour (0xffd5d8dd));
-        chrome.addColour (0.50, Colour (0xff4f535a));
-        chrome.addColour (0.56, Colour (0xff9da2a9));
-        chrome.addColour (0.80, Colour (0xffe9ebee));
-        g.setGradientFill (chrome);
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.fillPath (word, AffineTransform::translation (1.0f, 2.5f));
+        ColourGradient satin (Colour (0xffc9ccd1), 0.0f, lb.getY(), Colour (0xff7e838a), 0.0f, lb.getBottom(), false);
+        satin.addColour (0.5, Colour (0xffa7abb1));
+        g.setGradientFill (satin);
         g.fillPath (word);
-        g.setColour (Colours::white.withAlpha (0.8f));
-        g.strokePath (word, PathStrokeType (0.8f), AffineTransform::translation (0.0f, -0.6f));
-        g.setColour (Colours::black.withAlpha (0.45f));
-        g.strokePath (word, PathStrokeType (0.7f), AffineTransform::translation (0.0f, 0.7f));
+        g.setColour (Colours::white.withAlpha (0.35f));
+        g.strokePath (word, PathStrokeType (0.6f), AffineTransform::translation (0.0f, -0.5f));
 
-        // model plate
-        const auto name = EmberAmpProcessor::ampName (amp).toUpperCase();
-        const auto np = Rectangle<float> (jmax (90.0f, (float) name.length() * 11.0f + 30.0f), 18.0f).withCentre ({ ec.x, back.getBottom() + 18.0f });
-        g.setColour (Colours::black.withAlpha (0.6f));
-        g.fillRoundedRectangle (np.translated (0.0f, 2.0f), 3.0f);
-        fillBrushed (g, np, theme.panelTop, theme.panelBottom, 0.04f);
-        g.setColour (Colours::white.withAlpha (0.3f));
-        g.drawRoundedRectangle (np.reduced (0.5f), 3.0f, 0.8f);
-        g.setColour (ink.withAlpha (0.9f));
-        g.setFont (spaced (9.5f, true, 0.45f));
-        g.drawText (name, np, Justification::centred);
+        g.setColour (Colours::white.withAlpha (0.45f));
+        g.setFont (spaced (8.5f, true, 0.6f));
+        g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), Rectangle<float> (220.0f, 12.0f).withCentre ({ ec.x, lb.getBottom() + 12.0f }), Justification::centred);
     }
 
     // ---- the faceplate

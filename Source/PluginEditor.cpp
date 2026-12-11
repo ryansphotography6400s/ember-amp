@@ -1258,48 +1258,57 @@ void AmpPage::drawAmp (juce::Graphics& g)
     }
     g.restoreState();
 
-    // ---- the round badge: a metal bezel around a perforated port, lit from inside
+    // ---- raised chrome logo across the grille, on a dark backing plate, with the model name below
     {
-        const float br = jmin (gr.getHeight() * 0.42f, gr.getWidth() * 0.16f);
-        Path disc; disc.addEllipse (Rectangle<float> (br * 2.0f, br * 2.0f).withCentre (ec));
-        DropShadow (Colours::black.withAlpha (0.8f), 18, { 0, 6 }).drawForPath (g, disc);
-        g.setGradientFill (ColourGradient (theme.panelTop.brighter (0.25f), ec.x - br * 0.4f, ec.y - br, theme.panelBottom.darker (0.5f), ec.x + br * 0.4f, ec.y + br, false));
-        g.fillPath (disc);
-        g.setColour (Colours::white.withAlpha (0.35f));
-        g.drawEllipse (Rectangle<float> (br * 2.0f, br * 2.0f).withCentre (ec).reduced (0.7f), 1.0f);
+        const float lh = jmin (gr.getHeight() * 0.42f, 120.0f);
+        Font lf (FontOptions ("Avenir Next", lh, Font::bold));
+        lf.setExtraKerningFactor (0.02f);
+        GlyphArrangement ga;
+        ga.addLineOfText (lf, "ember", 0.0f, 0.0f);
+        Path word;
+        ga.createPath (word);
+        const auto wb = word.getBounds();
+        word.applyTransform (AffineTransform::translation (ec.x - wb.getCentreX(), ec.y - lh * 0.06f - wb.getCentreY()));
+        const auto lb = word.getBounds();
 
-        const float ir = br * 0.80f;
-        g.setColour (Colours::black.withAlpha (0.8f));
-        g.fillEllipse (Rectangle<float> (ir * 2.0f + 3.0f, ir * 2.0f + 3.0f).withCentre (ec));
-        g.setColour (Colour (0xff141518));
-        g.fillEllipse (Rectangle<float> (ir * 2.0f, ir * 2.0f).withCentre (ec));
-        const float step = 5.2f;
-        for (float yy = ec.y - ir; yy <= ec.y + ir; yy += step)
-            for (float xx = ec.x - ir + (std::fmod ((yy - ec.y + ir) / step, 2.0f) < 1.0f ? 0.0f : step * 0.5f); xx <= ec.x + ir; xx += step)
-            {
-                const float d = std::hypot (xx - ec.x, yy - ec.y) / ir;
-                if (d > 0.94f) continue;
-                const float lit = glow * std::pow (1.0f - d, 1.3f);
-                g.setColour (Colour (0xff050506).interpolatedWith (accent.brighter (0.3f), jlimit (0.0f, 1.0f, lit * 0.95f)));
-                g.fillEllipse (Rectangle<float> (2.6f, 2.6f).withCentre ({ xx, yy }));
-            }
-        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.7f), ec.x, ec.y - ir, Colours::transparentBlack, ec.x, ec.y - ir * 0.6f, false));
-        g.fillEllipse (Rectangle<float> (ir * 2.0f, ir * 2.0f).withCentre (ec));
+        // backing plate
+        const auto back = lb.expanded (lh * 0.28f, lh * 0.2f);
+        DropShadow (Colours::black.withAlpha (0.85f), 16, { 0, 6 }).drawForRectangle (g, back.toNearestInt());
+        g.setGradientFill (ColourGradient (Colour (0xff1c1d21), back.getX(), back.getY(), Colour (0xff050506), back.getX(), back.getBottom(), false));
+        g.fillRoundedRectangle (back, 8.0f);
+        g.setColour (Colours::white.withAlpha (0.12f));
+        g.drawRoundedRectangle (back.reduced (0.5f), 8.0f, 1.0f);
+        g.setGradientFill (ColourGradient (accent.withAlpha (0.18f * glow), back.getCentreX(), back.getBottom(), accent.withAlpha (0.0f), back.getCentreX(), back.getY(), false));
+        g.fillRoundedRectangle (back.reduced (2.0f), 7.0f);
 
-        // wordmark across the port
-        const auto plate = Rectangle<float> (ir * 1.7f, br * 0.34f).withCentre (ec);
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.fillRoundedRectangle (plate.translated (0.0f, 2.0f), 3.0f);
-        g.setGradientFill (ColourGradient (theme.panelTop.brighter (0.2f), plate.getX(), plate.getY(), theme.panelBottom, plate.getX(), plate.getBottom(), false));
-        g.fillRoundedRectangle (plate, 3.0f);
+        // the letters: cast shadow, a dark edge, chrome face with a horizon, a lit top rim
+        g.setColour (Colours::black.withAlpha (0.75f));
+        g.fillPath (word, AffineTransform::translation (2.0f, 4.0f));
+        g.setColour (Colour (0xff1a1b1e));
+        g.strokePath (word, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        ColourGradient chrome (Colour (0xfffbfbfc), 0.0f, lb.getY(), Colour (0xff8e939b), 0.0f, lb.getBottom(), false);
+        chrome.addColour (0.42, Colour (0xffd5d8dd));
+        chrome.addColour (0.50, Colour (0xff4f535a));
+        chrome.addColour (0.56, Colour (0xff9da2a9));
+        chrome.addColour (0.80, Colour (0xffe9ebee));
+        g.setGradientFill (chrome);
+        g.fillPath (word);
+        g.setColour (Colours::white.withAlpha (0.8f));
+        g.strokePath (word, PathStrokeType (0.8f), AffineTransform::translation (0.0f, -0.6f));
+        g.setColour (Colours::black.withAlpha (0.45f));
+        g.strokePath (word, PathStrokeType (0.7f), AffineTransform::translation (0.0f, 0.7f));
+
+        // model plate
+        const auto name = EmberAmpProcessor::ampName (amp).toUpperCase();
+        const auto np = Rectangle<float> (jmax (90.0f, (float) name.length() * 11.0f + 30.0f), 18.0f).withCentre ({ ec.x, back.getBottom() + 18.0f });
+        g.setColour (Colours::black.withAlpha (0.6f));
+        g.fillRoundedRectangle (np.translated (0.0f, 2.0f), 3.0f);
+        fillBrushed (g, np, theme.panelTop, theme.panelBottom, 0.04f);
         g.setColour (Colours::white.withAlpha (0.3f));
-        g.drawRoundedRectangle (plate.reduced (0.5f), 3.0f, 0.8f);
-        g.setColour (ink.withAlpha (0.92f));
-        g.setFont (spaced (plate.getHeight() * 0.56f, true, 0.42f));
-        g.drawText ("EMBER", plate, Justification::centred);
-        g.setColour (Colours::white.withAlpha (0.55f));
-        g.setFont (spaced (9.0f, true, 0.5f));
-        g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), Rectangle<float> (ir * 2.0f, 14.0f).withCentre (ec.translated (0.0f, ir * 0.62f)), Justification::centred);
+        g.drawRoundedRectangle (np.reduced (0.5f), 3.0f, 0.8f);
+        g.setColour (ink.withAlpha (0.9f));
+        g.setFont (spaced (9.5f, true, 0.45f));
+        g.drawText (name, np, Justification::centred);
     }
 
     // ---- the faceplate

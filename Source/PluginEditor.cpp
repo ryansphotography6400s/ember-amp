@@ -1311,7 +1311,7 @@ void AmpPage::drawAmp (juce::Graphics& g)
 
     // standby + power toggles and the jewel pilot lamp
     {
-        const float sx0 = pn.getRight() - 160.0f, sy = pn.getCentreY() + 6.0f;
+        const float sx0 = pn.getRight() - 280.0f, sy = pn.getCentreY() + 6.0f;
         for (int i = 0; i < 2; ++i)
         {
             const auto sw = Point<float> (sx0 + (float) i * 42.0f, sy);
@@ -1330,7 +1330,7 @@ void AmpPage::drawAmp (juce::Graphics& g)
             g.setGradientFill (ColourGradient (Colour (0xfff7f8f9), sw.x - 3.0f, sw.y, Colour (0xff80848b), sw.x + 3.0f, sw.y, false));
             g.fillPath (bat);
         }
-        const auto lamp = Point<float> (pn.getRight() - 52.0f, sy);
+        const auto lamp = Point<float> (pn.getRight() - 172.0f, sy);
         if (shownActive)
         {
             g.setGradientFill (ColourGradient (accent.withAlpha (0.55f), lamp.x, lamp.y, accent.withAlpha (0.0f), lamp.x + 30.0f, lamp.y, true));
@@ -1344,6 +1344,19 @@ void AmpPage::drawAmp (juce::Graphics& g)
         g.fillEllipse (Rectangle<float> (21.0f, 21.0f).withCentre (lamp));
         g.setColour (Colours::white.withAlpha (shownActive ? 0.8f : 0.3f));
         g.fillEllipse (Rectangle<float> (5.0f, 4.0f).withCentre (lamp.translated (-3.5f, -4.0f)));
+    }
+
+    // the maker's mark, printed on the faceplate's right corner
+    {
+        const auto area = Rectangle<float> (pn.getRight() - 136.0f, pn.getY() + 12.0f, 112.0f, pn.getHeight() - 24.0f);
+        Font lf (FontOptions ("Avenir Next", 34.0f, Font::bold));
+        lf.setExtraKerningFactor (-0.02f);
+        g.setColour (ink.withAlpha (0.9f));
+        g.setFont (lf);
+        g.drawText ("ember", area.withHeight (40.0f).withCentre (area.getCentre().translated (0.0f, -8.0f)), Justification::centred);
+        g.setColour (ink.withAlpha (0.65f));
+        g.setFont (spaced (9.0f, true, 0.45f));
+        g.drawText (EmberAmpProcessor::ampName (amp).toUpperCase(), area.withHeight (12.0f).withCentre (area.getCentre().translated (0.0f, 18.0f)), Justification::centred);
     }
 }
 
@@ -1360,7 +1373,7 @@ void AmpPage::resized()
     grille = inner.withTrimmedBottom (6);
 
     // knobs across the faceplate, between the input jack and the power switches
-    auto kr = panel.withTrimmedLeft (100).withTrimmedRight (190).reduced (0, 6);
+    auto kr = panel.withTrimmedLeft (100).withTrimmedRight (300).reduced (0, 6);
     const int kw = kr.getWidth() / knobs.size();
     for (auto* k : knobs)
         k->setBounds (kr.removeFromLeft (kw).reduced (2, 0));

@@ -173,6 +173,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     juce::Point<float> getMicPointForTest() const       { return micPoint(); }
+    juce::Point<float> getMicPointOfForTest (int mic) const { return micPointOf (mic); }
+    int getActiveMicForTest() const                     { return activeMic; }
     juce::Point<float> getSpeakerCentreForTest() const  { return speakerCentre(); }
 
 private:
@@ -202,7 +204,24 @@ private:
     juce::Label irLabel;
     juce::TextButton loadIRButton { "LOAD IR" }, clearIRButton { "CLEAR" };
 
-    juce::Rectangle<int> cabView, leftCol, rightCol;
+    juce::Rectangle<int> cabView, leftCol, rightCol, strip;
+
+    // two mics: 0 = mic 1, 1 = mic 2 (4x12 cabs only). The mouse moves whichever was grabbed last.
+    int activeMic = 0;
+    juce::String idFor (const char* base) const;          // "micPos" -> "mic2Pos" while mic 2 is the active one
+    bool mic2Shown() const;                                // a 4x12 cab with mic 2 switched on
+    int mikedSpeakerOf (int mic) const;
+    juce::Point<float> micPointOf (int mic) const;
+    float micAngle2 = 0.6f, anim2Pos = -1.0f, anim2Dist = -1.0f;
+    juce::Point<float> anim2Centre;
+    float shownSpk2 = -1.0f, shownMic2 = -1.0f, shownPos2 = -1.0f, shownDist2 = -1.0f;
+    bool shownMic2On = false;
+    juce::ComboBox mic2Box;
+    juce::TextButton mic2Prev, mic2Next;
+    std::unique_ptr<Knob> pos2Knob, dist2Knob, level2Knob, roomKnob;
+    juce::ToggleButton mic2OnButton { "MIC 2" }, phase2Button { "PHASE" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> mic2OnAtt, phase2Att;
+    juce::Label mic2Note;
     void drawCab (juce::Graphics&, float alpha, juce::Colour accent);
     juce::Image cabCache;              // panel, cabinet and speakers; the mic animates on top
     juce::String cabCacheKey;

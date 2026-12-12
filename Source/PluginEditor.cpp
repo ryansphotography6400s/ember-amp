@@ -1180,7 +1180,10 @@ void AmpPage::refresh()
                              : EmberAmpProcessor::cabNames()[juce::roundToInt (raw ("cabModel"))].toUpperCase() + "   /   "
                                + EmberAmpProcessor::micNames()[juce::roundToInt (raw ("mic"))].toUpperCase() + "   /   "
                                + proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micPos"))->getCurrentValueAsText().toUpperCase() + "   /   "
-                               + proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micDist"))->getCurrentValueAsText().toUpperCase();
+                               + proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micDist"))->getCurrentValueAsText().toUpperCase()
+                               + (raw ("mic2On") > 0.5f && EmberAmpProcessor::speakersInCab (juce::roundToInt (raw ("cabModel"))) == 4
+                                      ? "   +   " + EmberAmpProcessor::micNames()[juce::roundToInt (raw ("mic2"))].toUpperCase() : juce::String())
+                               + (raw ("roomLevel") > -59.9f ? juce::String ("   +   ROOM") : juce::String());
         if (cabSummary.getText() != text)
             cabSummary.setText (text, juce::dontSendNotification);
     }
@@ -1781,12 +1784,12 @@ CabPage::CabPage (EmberAmpEditor& e, EmberAmpProcessor& p) : ed (e), proc (p)
         addAndMakeVisible (l);
     }
     cabTitle.setText ("CABINET", juce::dontSendNotification);
-    micTitle.setText ("MICROPHONE", juce::dontSendNotification);
+    micTitle.setText ("MIC 1", juce::dontSendNotification);
     irTitle.setText ("IMPULSE RESPONSE", juce::dontSendNotification);
     hint.setFont (juce::FontOptions (12.0f));
     hint.setColour (juce::Label::textColourId, Palette::muted);
     hint.setJustificationType (juce::Justification::centred);
-    hint.setText ("Click a speaker to mic it  -  drag or scroll sideways to move the mic across the cone  -  scroll up / down for closer or further", juce::dontSendNotification);
+    hint.setText ("Grab a mic and drag it across the cone  -  click another speaker to move it there  -  scroll up / down for closer or further", juce::dontSendNotification);
     hint.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (hint);
 
@@ -1810,6 +1813,15 @@ CabPage::CabPage (EmberAmpEditor& e, EmberAmpProcessor& p) : ed (e), proc (p)
     };
     setupPicker (micBox, micPrev, micNext, EmberAmpProcessor::micNames(), "mic");
     setupPicker (cabBox, cabPrev, cabNext, EmberAmpProcessor::cabNames(), "cabModel");
+    setupPicker (mic2Box, mic2Prev, mic2Next, EmberAmpProcessor::micNames(), "mic2");
+    mic2OnButton.setTooltip ("A second mic on another speaker of the 4x12, blended with mic 1");
+    phase2Button.setTooltip ("Flip mic 2's polarity: changes how the two mics combine");
+    for (auto* b : { &mic2OnButton, &phase2Button }) addAndMakeVisible (b);
+    mic2Note.setText ("4x12 cabs only", juce::dontSendNotification);
+    mic2Note.setFont (juce::FontOptions (12.0f));
+    mic2Note.setColour (juce::Label::textColourId, Palette::muted);
+    mic2Note.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (mic2Note);
 
     irLabel.setFont (spaced (12.0f, false, 0.05f));
     irLabel.setJustificationType (juce::Justification::centred);
@@ -1829,24 +1841,28 @@ void CabPage::timerCallback()
     if (! isShowing() || amp < 0) return;
     // follow the parameters every frame (not just on the slower page refresh), then ease toward them
     refresh();
-    const float tPos = juce::jlimit (0.0f, 1.0f, value ("micPos")), tDist = juce::jlimit (0.0f, 1.0f, value ("micDist"));
-    const auto tCentre = speakerCentre();
-    if (animPos < 0.0f || dragging) { animPos = tPos; }
-    if (animDist < 0.0f) { animDist = tDist; animCentre = tCentre; }
-    const float k = 0.28f;   // ease: a fraction of the way there each frame (about 90 ms to settle)
-    const float dp = tPos - animPos, dd = tDist - animDist;
-    const auto dc = tCentre - animCentre;
-    if (std::abs (dp) < 0.0005f && std::abs (dd) < 0.0005f && dc.getDistanceFromOrigin() < 0.2f)
+    bool moved = false;
+    auto ease = [&moved] (float tPos, float tDist, juce::Point<float> tCentre, float& aPos, float& aDist, juce::Point<float>& aCentre, bool grabbed)
     {
-        if (animPos != tPos || animDist != tDist || animCentre != tCentre)
+        if (aPos < 0.0f || grabbed) { aPos = tPos; }
+        if (aDist < 0.0f) { aDist = tDist; aCentre = tCentre; }
+        const float k = 0.28f;   // ease: a fraction of the way there each frame (about 90 ms to settle)
+        const float dp = tPos - aPos, dd = tDist - aDist;
+        const auto dc = tCentre - aCentre;
+        if (std::abs (dp) < 0.0005f && std::abs (dd) < 0.0005f && dc.getDistanceFromOrigin() < 0.2f)
         {
-            animPos = tPos; animDist = tDist; animCentre = tCentre;
-            repaint (cabView.expanded (30));
+            if (aPos != tPos || aDist != tDist || aCentre != tCentre) { aPos = tPos; aDist = tDist; aCentre = tCentre; moved = true; }
+            return;
         }
-        return;
-    }
-    animPos += dp * k; animDist += dd * k; animCentre += dc * k;
-    repaint (cabView.expanded (30));
+        aPos += dp * k; aDist += dd * k; aCentre += dc * k;
+        moved = true;
+    };
+    ease (juce::jlimit (0.0f, 1.0f, value ("micPos")), juce::jlimit (0.0f, 1.0f, value ("micDist")), speakerCentreAt (mikedSpeakerOf (0)),
+          animPos, animDist, animCentre, dragging && activeMic == 0);
+    if (mic2Shown())
+        ease (juce::jlimit (0.0f, 1.0f, value ("mic2Pos")), juce::jlimit (0.0f, 1.0f, value ("mic2Dist")), speakerCentreAt (mikedSpeakerOf (1)),
+              anim2Pos, anim2Dist, anim2Centre, dragging && activeMic == 1);
+    if (moved) repaint (cabView.expanded (30));
 }
 
 juce::RangedAudioParameter* CabPage::param (const char* id) const
@@ -1879,6 +1895,20 @@ void CabPage::bindToAmp (int a)
     distKnob = std::make_unique<Knob> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "micDist"), "Distance", accent, "ring", Palette::text, 12.0f);
     addAndMakeVisible (*posKnob);
     addAndMakeVisible (*distKnob);
+    pos2Knob   = std::make_unique<Knob> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "mic2Pos"),   "Position", accent, "ring", Palette::text, 12.0f);
+    dist2Knob  = std::make_unique<Knob> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "mic2Dist"),  "Distance", accent, "ring", Palette::text, 12.0f);
+    level2Knob = std::make_unique<Knob> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "mic2Level"), "Level",    accent, "ring", Palette::text, 12.0f);
+    roomKnob   = std::make_unique<Knob> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "roomLevel"), "Room",     accent, "ring", Palette::text, 11.0f);
+    for (auto* k : { pos2Knob.get(), dist2Knob.get(), level2Knob.get(), roomKnob.get() }) addAndMakeVisible (k);
+    mic2OnAtt.reset();
+    phase2Att.reset();
+    mic2OnAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "mic2On"), mic2OnButton);
+    phase2Att = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "mic2Phase"), phase2Button);
+    setAccent (mic2OnButton, accent);
+    setAccent (phase2Button, accent);
+    activeMic = 0;
+    anim2Pos = anim2Dist = -1.0f;
+    shownSpk2 = shownMic2 = shownPos2 = shownDist2 = -1.0f;
     cabOnAtt.reset();
     cabOnAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "cab"), cabOn);
     setAccent (cabOn, accent);
@@ -1904,16 +1934,32 @@ void CabPage::refresh()
         c->setEnabled (! ir);
     posKnob->setEnabled (! ir);
     distKnob->setEnabled (! ir);
+    roomKnob->setEnabled (! ir);
+    // mic 2 lives on 4x12 cabs only: elsewhere its column greys out
+    const bool four = EmberAmpProcessor::speakersInCab (juce::roundToInt (value ("cabModel"))) == 4;
+    for (auto* c : { (juce::Component*) &mic2OnButton, (juce::Component*) &mic2Box, (juce::Component*) &mic2Prev, (juce::Component*) &mic2Next,
+                     (juce::Component*) pos2Knob.get(), (juce::Component*) dist2Knob.get(), (juce::Component*) level2Knob.get(), (juce::Component*) &phase2Button })
+    {
+        c->setEnabled (! ir && four);
+        c->setAlpha (four ? 1.0f : 0.35f);   // greyed out, so it reads as not available on this cab
+    }
+    mic2Note.setVisible (! four);
+    if (mic2Box.getSelectedItemIndex() != juce::roundToInt (value ("mic2"))) mic2Box.setSelectedItemIndex (juce::roundToInt (value ("mic2")), juce::dontSendNotification);
 
     const float cab = value ("cabModel"), mic = value ("mic"), pos = value ("micPos"), dist = value ("micDist"), spk = value ("micSpeaker");
     const bool on = cabOn.getToggleState();
     if (cabBox.getSelectedItemIndex() != juce::roundToInt (cab)) cabBox.setSelectedItemIndex (juce::roundToInt (cab), juce::dontSendNotification);
     if (micBox.getSelectedItemIndex() != juce::roundToInt (mic)) micBox.setSelectedItemIndex (juce::roundToInt (mic), juce::dontSendNotification);
-    if (cab != shownCab || mic != shownMic || pos != shownPos || dist != shownDist || ir != shownIR || on != shownOn || spk != shownSpk)
+    const float mic2 = value ("mic2"), pos2 = value ("mic2Pos"), dist2 = value ("mic2Dist"), spk2 = value ("mic2Speaker");
+    const bool mic2On = value ("mic2On") > 0.5f;
+    if (cab != shownCab || mic != shownMic || pos != shownPos || dist != shownDist || ir != shownIR || on != shownOn || spk != shownSpk
+         || mic2 != shownMic2 || pos2 != shownPos2 || dist2 != shownDist2 || spk2 != shownSpk2 || mic2On != shownMic2On)
     {
         shownCab = cab; shownMic = mic; shownPos = pos; shownDist = dist; shownIR = ir; shownOn = on; shownSpk = spk;
+        shownMic2 = mic2; shownPos2 = pos2; shownDist2 = dist2; shownSpk2 = spk2; shownMic2On = mic2On;
         repaint (cabView.expanded (30));
     }
+    if (! mic2Shown()) activeMic = 0;
 }
 
 int CabPage::speakerCount() const
@@ -1921,9 +1967,25 @@ int CabPage::speakerCount() const
     return EmberAmpProcessor::speakersInCab (juce::roundToInt (shownCab));
 }
 
+int CabPage::mikedSpeakerOf (int mic) const
+{
+    return juce::jlimit (0, speakerCount() - 1, juce::roundToInt (mic == 1 ? shownSpk2 : shownSpk) - 1);
+}
+
 int CabPage::mikedSpeaker() const
 {
-    return juce::jlimit (0, speakerCount() - 1, juce::roundToInt (shownSpk) - 1);
+    return mikedSpeakerOf (activeMic);
+}
+
+bool CabPage::mic2Shown() const
+{
+    return speakerCount() == 4 && shownMic2On;
+}
+
+juce::String CabPage::idFor (const char* base) const
+{
+    const juce::String b (base);
+    return activeMic == 1 ? "mic2" + b.substring (3) : b;
 }
 
 // speakers: 1x12 = one in the middle; 2x12 = left, right; 4x12 = top-left, top-right, bottom-left, bottom-right
@@ -1960,7 +2022,7 @@ void CabPage::drawCab (juce::Graphics& g, float alpha, juce::Colour accent)
     {
         const auto c = col.toFloat().reduced (24.0f, 0.0f);
         g.setColour (Colours::white.withAlpha (0.14f));
-        for (float y : { c.getY() + 58.0f, c.getY() + 196.0f })
+        for (float y : { c.getY() + 58.0f, c.getY() + 192.0f })
             g.drawHorizontalLine ((int) y, c.getX(), c.getRight());
     }
 
@@ -2033,7 +2095,7 @@ void CabPage::drawCab (juce::Graphics& g, float alpha, juce::Colour accent)
     for (int i = 0; i < n; ++i)
     {
         const auto c = speakerCentreAt (i);
-        const bool miked = i == mikedSpeaker();
+        const bool miked = i == mikedSpeakerOf (0) || (mic2Shown() && i == mikedSpeakerOf (1));
 
         g.setColour (Colours::black.withAlpha (0.65f));
         g.fillEllipse (Rectangle<float> (r * 2.2f, r * 2.2f).withCentre (c.translated (0.0f, 4.0f)));
@@ -2110,7 +2172,7 @@ void CabPage::drawCab (juce::Graphics& g, float alpha, juce::Colour accent)
         for (int i = 0; i < n; ++i)
         {
             const auto c = speakerCentreAt (i);
-            const bool miked = i == mikedSpeaker();
+            const bool miked = i == mikedSpeakerOf (0) || (mic2Shown() && i == mikedSpeakerOf (1));
             g.setColour (Colours::white.withAlpha (miked ? 0.10f : 0.05f));
             g.drawEllipse (Rectangle<float> (r * 2.1f, r * 2.1f).withCentre (c), 1.0f);
             if (miked)
@@ -2132,21 +2194,16 @@ void CabPage::paint (juce::Graphics& g)
     const float alpha = shownIR || ! shownOn ? 0.45f : 1.0f;
 
     // side panel, cabinet and speakers are drawn once per state (the mic animates over them at 60 Hz)
-    const auto key = String (amp) + "|" + String (speakerCount()) + "|" + String (mikedSpeaker()) + "|" + String (alpha) + "|" + String (roundToInt (shownCab));
+    const auto key = String (amp) + "|" + String (speakerCount()) + "|" + String (mikedSpeakerOf (0)) + "|" + String (mic2Shown() ? mikedSpeakerOf (1) : -1) + "|" + String (alpha) + "|" + String (roundToInt (shownCab));
     if (key != cabCacheKey) { cabCacheKey = key; cabCache = {}; }
     paintCached (*this, g, cabCache, [this, alpha, accent] (Graphics& cg) { drawCab (cg, alpha, accent); });
     const auto v = cabView.toFloat();
     const float r = speakerRadius();
 
-    // ---- the mic, seen from the front: further from the centre = darker tone; nearer = bigger
-    const auto c = animDist < 0.0f ? speakerCentre() : animCentre;
-    const float pos = jlimit (0.0f, 1.0f, animPos < 0.0f ? shownPos : animPos), dist = jlimit (0.0f, 1.0f, animDist < 0.0f ? shownDist : animDist);
-    const auto mp = c + Point<float> (std::cos (micAngle), std::sin (micAngle)) * (pos * r * 0.95f);
-    const int micType = roundToInt (shownMic);
-
     g.saveState();
     g.reduceClipRegion (cabView);   // the mic and its cable end at the cabinet's edge
-    // ---- the microphone: real proportions, grille pointing into the cone, an XLR cable plugged into its end
+    // ---- a microphone: real proportions, grille pointing into the cone, an XLR cable plugged into its end
+    auto drawMic = [&] (Point<float> mp, float dist, int micType, bool grabbed)
     {
         const float D = r * (0.20f - 0.05f * dist);                  // mic diameter on screen: closer to the cone = bigger
         const auto d = Point<float> (0.55f, 0.835f);                  // the mic angles out toward you, down and to the right
@@ -2292,22 +2349,27 @@ void CabPage::paint (juce::Graphics& g)
             x = x1;
         }
 
-        if (dragging)
+        if (grabbed)
         {
             g.setColour (accent.withAlpha (0.9f * alpha));
             g.drawEllipse (Rectangle<float> (D * 1.8f, D * 1.8f).withCentre (mp), 1.5f);
         }
-    }
+    };
+
+    // where each mic is drawn: it glides toward its settings (see timerCallback); further from the centre = darker
+    auto drawn = [&] (int m)
+    {
+        const float aPos = m == 1 ? anim2Pos : animPos, aDist = m == 1 ? anim2Dist : animDist;
+        const auto c = aDist < 0.0f ? speakerCentreAt (mikedSpeakerOf (m)) : (m == 1 ? anim2Centre : animCentre);
+        const float pos = jlimit (0.0f, 1.0f, aPos < 0.0f ? (m == 1 ? shownPos2 : shownPos) : aPos);
+        const float dist = jlimit (0.0f, 1.0f, aDist < 0.0f ? (m == 1 ? shownDist2 : shownDist) : aDist);
+        const float angle = m == 1 ? micAngle2 : micAngle;
+        drawMic (c + Point<float> (std::cos (angle), std::sin (angle)) * (pos * r * 0.95f), dist, roundToInt (m == 1 ? shownMic2 : shownMic), dragging && activeMic == m);
+    };
+    if (mic2Shown()) drawn (1);
+    drawn (0);
     g.restoreState();
 
-    // readout under the cab
-    g.setColour (Palette::text.withAlpha (0.85f));
-    g.setFont (spaced (12.0f, true, 0.25f));
-    const auto pText = proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micPos"))->getCurrentValueAsText();
-    const auto dText = proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micDist"))->getCurrentValueAsText();
-    g.drawText ((EmberAmpProcessor::cabNames()[roundToInt (shownCab)] + "   /   " + EmberAmpProcessor::micNames()[micType]
-                 + "   /   SPEAKER " + String (mikedSpeaker() + 1) + "   /   " + pText + " out   /   " + dText).toUpperCase(),
-                Rectangle<float> (v.getX(), v.getBottom() + 16.0f, v.getWidth(), 20.0f), Justification::centred);
     if (shownIR || ! shownOn)
     {
         g.setColour (Colours::black.withAlpha (0.55f));
@@ -2322,11 +2384,12 @@ void CabPage::resized()
 {
     auto r = getLocalBounds().reduced (20, 10);
     title.setBounds (r.removeFromTop (22));
-    hint.setBounds (r.removeFromBottom (20));
-    r.removeFromBottom (30);                         // the readout under the cab
+    hint.setBounds (r.removeFromBottom (18));
     leftCol  = r.removeFromLeft (220);
     rightCol = r.removeFromRight (220);
-    cabView  = r.reduced (18, 10);
+    auto mid = r.reduced (18, 4);
+    strip   = mid.removeFromBottom (86);
+    cabView = mid.withTrimmedBottom (10);
 
     auto picker = [] (juce::Rectangle<int> row, juce::TextButton& prev, juce::ComboBox& box, juce::TextButton& next)
     {
@@ -2334,27 +2397,43 @@ void CabPage::resized()
         next.setBounds (row.removeFromRight (26).withSizeKeepingCentre (22, 22));
         box.setBounds (row.reduced (4, 2));
     };
+    auto knobPair = [] (juce::Rectangle<int> row, Knob* a, Knob* b)
+    {
+        if (a != nullptr) a->setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (4, 0));
+        if (b != nullptr) b->setBounds (row.reduced (4, 0));
+    };
 
-    // left: the microphone
+    // left: mic 1, and the cab on / off
     auto L = leftCol.reduced (8, 6);
     micTitle.setBounds (L.removeFromTop (18));
     picker (L.removeFromTop (32), micPrev, micBox, micNext);
     L.removeFromTop (14);
-    auto knobs = L.removeFromTop (118);
-    if (posKnob != nullptr)  posKnob->setBounds (knobs.removeFromLeft (knobs.getWidth() / 2).reduced (4, 0));
-    if (distKnob != nullptr) distKnob->setBounds (knobs.reduced (4, 0));
+    knobPair (L.removeFromTop (118), posKnob.get(), distKnob.get());
     L.removeFromTop (22);
     cabOn.setBounds (L.removeFromTop (26).withSizeKeepingCentre (90, 26));
 
-    // right: the cabinet, or your own impulse response instead
+    // right: mic 2 (4x12 cabs)
     auto R = rightCol.reduced (8, 6);
-    cabTitle.setBounds (R.removeFromTop (18));
-    picker (R.removeFromTop (32), cabPrev, cabBox, cabNext);
-    R.removeFromTop (30);
-    irTitle.setBounds (R.removeFromTop (18));
-    irLabel.setBounds (R.removeFromTop (36));
-    R.removeFromTop (6);
-    auto irRow = R.removeFromTop (30);
+    mic2OnButton.setBounds (R.removeFromTop (18).withSizeKeepingCentre (110, 22));
+    picker (R.removeFromTop (32), mic2Prev, mic2Box, mic2Next);
+    R.removeFromTop (14);
+    knobPair (R.removeFromTop (118), pos2Knob.get(), dist2Knob.get());
+    R.removeFromTop (8);
+    auto lvl = R.removeFromTop (110);
+    if (level2Knob != nullptr) level2Knob->setBounds (lvl.removeFromLeft (lvl.getWidth() / 2).reduced (4, 0));
+    phase2Button.setBounds (lvl.withSizeKeepingCentre (lvl.getWidth(), 26));
+    mic2Note.setBounds (R.removeFromTop (22));
+
+    // under the cabinet: which cab, the room mic, or your own impulse response
+    auto st = strip;
+    auto cabCol = st.removeFromLeft (st.getWidth() * 2 / 5);
+    cabTitle.setBounds (cabCol.removeFromTop (18));
+    picker (cabCol.removeFromTop (32), cabPrev, cabBox, cabNext);
+    if (roomKnob != nullptr) roomKnob->setBounds (st.removeFromLeft (96));
+    auto irCol = st.reduced (8, 0);
+    irTitle.setBounds (irCol.removeFromTop (18));
+    irLabel.setBounds (irCol.removeFromTop (22));
+    auto irRow = irCol.removeFromTop (28);
     loadIRButton.setBounds (irRow.removeFromLeft (irRow.getWidth() / 2 - 4));
     irRow.removeFromLeft (8);
     clearIRButton.setBounds (irRow);
@@ -2364,6 +2443,7 @@ void CabPage::resized()
 // on another speaker - on that one
 void CabPage::placeMicAt (juce::Point<float> p, bool mayChangeSpeaker)
 {
+    float& angle = activeMic == 1 ? micAngle2 : micAngle;
     int best = mikedSpeaker();
     // switch only for a click clearly inside another speaker's cone (not where two rims meet)
     if (mayChangeSpeaker && p.getDistanceFrom (speakerCentreAt (best)) > speakerRadius())
@@ -2372,19 +2452,26 @@ void CabPage::placeMicAt (juce::Point<float> p, bool mayChangeSpeaker)
                 best = i;
     const auto c = speakerCentreAt (best);
     const auto d = p - c;
-    if (d.getDistanceFromOrigin() > 2.0f) micAngle = std::atan2 (d.y, d.x);
+    if (d.getDistanceFromOrigin() > 2.0f) angle = std::atan2 (d.y, d.x);
     if (best != mikedSpeaker())
-        if (auto* prm = param ("micSpeaker"))
+        if (auto* prm = param (idFor ("micSpeaker").toRawUTF8()))
             prm->setValueNotifyingHost (prm->convertTo0to1 ((float) (best + 1)));
-    if (auto* prm = param ("micPos"))
+    if (auto* prm = param (idFor ("micPos").toRawUTF8()))
         prm->setValueNotifyingHost (prm->convertTo0to1 (juce::jlimit (0.0f, 1.0f, d.getDistanceFromOrigin() / (speakerRadius() * 0.95f))));
     refresh();
     repaint (cabView.expanded (30));   // at the edge only the angle changes (not a setting), so redraw here
 }
 
+juce::Point<float> CabPage::micPointOf (int mic) const
+{
+    const float angle = mic == 1 ? micAngle2 : micAngle;
+    return speakerCentreAt (mikedSpeakerOf (mic))
+             + juce::Point<float> (std::cos (angle), std::sin (angle)) * (juce::jlimit (0.0f, 1.0f, value (mic == 1 ? "mic2Pos" : "micPos")) * speakerRadius() * 0.95f);
+}
+
 juce::Point<float> CabPage::micPoint() const
 {
-    return speakerCentre() + juce::Point<float> (std::cos (micAngle), std::sin (micAngle)) * (juce::jlimit (0.0f, 1.0f, value ("micPos")) * speakerRadius() * 0.95f);
+    return micPointOf (activeMic);
 }
 
 void CabPage::mouseDown (const juce::MouseEvent& e)
@@ -2394,11 +2481,20 @@ void CabPage::mouseDown (const juce::MouseEvent& e)
     for (int i = 0; i < speakerCount(); ++i)
         onASpeaker = onASpeaker || e.position.getDistanceFrom (speakerCentreAt (i)) < speakerRadius() * 1.1f;
     if (! onASpeaker) return;
+    // with both mics on the cab, grab whichever head is under the pointer; elsewhere the last one grabbed moves
+    const float grab = speakerRadius() * 0.28f;
+    if (mic2Shown())
+    {
+        const float d0 = e.position.getDistanceFrom (micPointOf (0)), d1 = e.position.getDistanceFrom (micPointOf (1));
+        if (juce::jmin (d0, d1) < grab) activeMic = d1 < d0 ? 1 : 0;
+    }
+    else
+        activeMic = 0;
     dragging = true;
     for (auto* id : { "micPos", "micSpeaker" })
-        if (auto* prm = param (id)) prm->beginChangeGesture();
+        if (auto* prm = param (idFor (id).toRawUTF8())) prm->beginChangeGesture();
     // grabbing the mic itself only ever moves the mic; elsewhere, a click can pick another speaker
-    const bool onMic = e.position.getDistanceFrom (micPoint()) < speakerRadius() * 0.28f;
+    const bool onMic = e.position.getDistanceFrom (micPoint()) < grab;
     placeMicAt (e.position, ! onMic);
 }
 
@@ -2413,7 +2509,7 @@ void CabPage::mouseUp (const juce::MouseEvent&)
     if (! dragging) return;
     dragging = false;
     for (auto* id : { "micPos", "micSpeaker" })
-        if (auto* prm = param (id)) prm->endChangeGesture();
+        if (auto* prm = param (idFor (id).toRawUTF8())) prm->endChangeGesture();
     repaint (cabView.expanded (30));
 }
 
@@ -2427,12 +2523,13 @@ void CabPage::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
     {
         // slide along the line through the centre of the cone the mic is on: in toward the centre,
         // through it and out the other side (so it can never get stuck against the rim)
-        juce::Point<float> dir (std::cos (micAngle), std::sin (micAngle));
-        float t = juce::jlimit (0.0f, 1.0f, value ("micPos"));
+        float& micA = activeMic == 1 ? micAngle2 : micAngle;
+        juce::Point<float> dir (std::cos (micA), std::sin (micA));
+        float t = juce::jlimit (0.0f, 1.0f, value (idFor ("micPos").toRawUTF8()));
         if (dir.x < -0.001f || (std::abs (dir.x) <= 0.001f && dir.y < 0.0f)) { dir = -dir; t = -t; }   // dir points right (or down)
         t = juce::jlimit (-1.0f, 1.0f, t - sideways * speed * 1.6f);
-        micAngle = t >= 0.0f ? std::atan2 (dir.y, dir.x) : std::atan2 (-dir.y, -dir.x);
-        if (auto* prm = param ("micPos"))
+        micA = t >= 0.0f ? std::atan2 (dir.y, dir.x) : std::atan2 (-dir.y, -dir.x);
+        if (auto* prm = param (idFor ("micPos").toRawUTF8()))
         {
             prm->beginChangeGesture();
             prm->setValueNotifyingHost (prm->convertTo0to1 (std::abs (t)));
@@ -2444,10 +2541,10 @@ void CabPage::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
     }
     // up / down: closer or further (the drawn mic glides there, see timerCallback)
     const float step = speed * w.deltaY * (w.isReversed ? -1.0f : 1.0f);
-    if (auto* prm = param ("micDist"))
+    if (auto* prm = param (idFor ("micDist").toRawUTF8()))
     {
         prm->beginChangeGesture();
-        prm->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, value ("micDist") - step));
+        prm->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, value (idFor ("micDist").toRawUTF8()) - step));
         prm->endChangeGesture();
     }
 }

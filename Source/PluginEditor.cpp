@@ -1775,8 +1775,9 @@ CabPage::CabPage (EmberAmpEditor& e, EmberAmpProcessor& p) : ed (e), proc (p)
     addAndMakeVisible (title);
     for (auto* l : { &cabTitle, &micTitle, &irTitle })
     {
-        l->setFont (spaced (10.5f, true, 0.3f));
-        l->setColour (juce::Label::textColourId, Palette::muted);
+        l->setFont (engraved (11.0f, 0.3f));
+        l->setColour (juce::Label::textColourId, Palette::text.withAlpha (0.8f));
+        l->setJustificationType (juce::Justification::centred);
         addAndMakeVisible (l);
     }
     cabTitle.setText ("CABINET", juce::dontSendNotification);
@@ -1789,24 +1790,29 @@ CabPage::CabPage (EmberAmpEditor& e, EmberAmpProcessor& p) : ed (e), proc (p)
     hint.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (hint);
 
-    const auto cabs = EmberAmpProcessor::cabNames();
-    for (int i = 0; i < cabs.size(); ++i)
+    // a picker per setting, with arrows to step through: the same as the preset bar
+    auto setupPicker = [this] (juce::ComboBox& box, juce::TextButton& prev, juce::TextButton& next, const juce::StringArray& names, const char* id)
     {
-        auto* b = cabButtons.add (new juce::TextButton (cabs[i]));
-        b->getProperties().set ("choice", true);
-        b->onClick = [this, i] { setParam ("cabModel", (float) i); };
-        addAndMakeVisible (b);
-    }
-    const auto mics = EmberAmpProcessor::micNames();
-    for (int i = 0; i < mics.size(); ++i)
-    {
-        auto* b = micButtons.add (new juce::TextButton (mics[i]));
-        b->getProperties().set ("choice", true);
-        b->onClick = [this, i] { setParam ("mic", (float) i); };
-        addAndMakeVisible (b);
-    }
+        box.addItemList (names, 1);
+        box.setJustificationType (juce::Justification::centred);
+        box.onChange = [this, &box, id] { if (box.getSelectedItemIndex() >= 0) setParam (id, (float) box.getSelectedItemIndex()); };
+        prev.getProperties().set ("iconOnly", "left");
+        next.getProperties().set ("iconOnly", "right");
+        auto step = [this, &box, id] (int dir)
+        {
+            const int n = box.getNumItems();
+            setParam (id, (float) ((juce::roundToInt (value (id)) + dir + n) % n));
+        };
+        prev.onClick = [step] { step (-1); };
+        next.onClick = [step] { step (1); };
+        for (auto* c : { (juce::Component*) &box, (juce::Component*) &prev, (juce::Component*) &next })
+            addAndMakeVisible (c);
+    };
+    setupPicker (micBox, micPrev, micNext, EmberAmpProcessor::micNames(), "mic");
+    setupPicker (cabBox, cabPrev, cabNext, EmberAmpProcessor::cabNames(), "cabModel");
 
     irLabel.setFont (spaced (12.0f, false, 0.05f));
+    irLabel.setJustificationType (juce::Justification::centred);
     irLabel.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (irLabel);
     addAndMakeVisible (cabOn);
@@ -1876,8 +1882,6 @@ void CabPage::bindToAmp (int a)
     cabOnAtt.reset();
     cabOnAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, EmberAmpProcessor::ampParamID (amp, "cab"), cabOn);
     setAccent (cabOn, accent);
-    for (auto* b : cabButtons) setAccent (*b, accent);
-    for (auto* b : micButtons) setAccent (*b, accent);
     title.setText ("CAB  -  " + EmberAmpProcessor::ampName (amp).toUpperCase() + " AMP", juce::dontSendNotification);
     shownCab = shownMic = shownPos = shownDist = shownSpk = -1.0f;
     animPos = animDist = -1.0f;
@@ -1895,15 +1899,16 @@ void CabPage::refresh()
                      juce::dontSendNotification);
     irLabel.setColour (juce::Label::textColourId, ir ? EmberAmpEditor::ampAccent (amp) : Palette::muted);
     clearIRButton.setEnabled (ir);
-    for (auto* b : cabButtons) b->setEnabled (! ir);
-    for (auto* b : micButtons) b->setEnabled (! ir);
+    for (auto* c : { (juce::Component*) &cabBox, (juce::Component*) &micBox, (juce::Component*) &cabPrev,
+                     (juce::Component*) &cabNext, (juce::Component*) &micPrev, (juce::Component*) &micNext })
+        c->setEnabled (! ir);
     posKnob->setEnabled (! ir);
     distKnob->setEnabled (! ir);
 
     const float cab = value ("cabModel"), mic = value ("mic"), pos = value ("micPos"), dist = value ("micDist"), spk = value ("micSpeaker");
     const bool on = cabOn.getToggleState();
-    for (int i = 0; i < cabButtons.size(); ++i) cabButtons[i]->setToggleState (i == juce::roundToInt (cab), juce::dontSendNotification);
-    for (int i = 0; i < micButtons.size(); ++i) micButtons[i]->setToggleState (i == juce::roundToInt (mic), juce::dontSendNotification);
+    if (cabBox.getSelectedItemIndex() != juce::roundToInt (cab)) cabBox.setSelectedItemIndex (juce::roundToInt (cab), juce::dontSendNotification);
+    if (micBox.getSelectedItemIndex() != juce::roundToInt (mic)) micBox.setSelectedItemIndex (juce::roundToInt (mic), juce::dontSendNotification);
     if (cab != shownCab || mic != shownMic || pos != shownPos || dist != shownDist || ir != shownIR || on != shownOn || spk != shownSpk)
     {
         shownCab = cab; shownMic = mic; shownPos = pos; shownDist = dist; shownIR = ir; shownOn = on; shownSpk = spk;
@@ -1950,28 +1955,13 @@ void CabPage::drawCab (juce::Graphics& g, float alpha, juce::Colour accent)
     using namespace juce;
     const auto theme = AmpPage::themeFor (amp);
 
-    // ---- side panel: a dark brushed control plate with corner screws
+    // ---- the control columns: thin rules between the groups, nothing else
+    for (auto col : { leftCol, rightCol })
     {
-        const auto sp = side.toFloat();
-        Path plate; plate.addRoundedRectangle (sp, 6.0f);
-        DropShadow (Colours::black.withAlpha (0.7f), 22, { 0, 10 }).drawForPath (g, plate);
-        g.saveState();
-        g.reduceClipRegion (plate);
-        fillBrushed (g, sp, Colour (0xff2a2b30), Colour (0xff131417), 0.02f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.04f), sp.getX(), sp.getY(), Colours::transparentWhite, sp.getX() + sp.getWidth() * 0.7f, sp.getBottom(), false));
-        g.fillRect (sp);
-        g.restoreState();
-        g.setColour (Colours::white.withAlpha (0.12f));
-        g.drawRoundedRectangle (sp.reduced (0.5f), 6.0f, 1.0f);
-        for (auto p : { sp.getTopLeft().translated (10.0f, 10.0f), sp.getTopRight().translated (-10.0f, 10.0f),
-                        sp.getBottomLeft().translated (10.0f, -10.0f), sp.getBottomRight().translated (-10.0f, -10.0f) })
-        {
-            g.setGradientFill (ColourGradient (Colour (0xffc9ccd1), p.x - 3.0f, p.y - 3.0f, Colour (0xff4a4d53), p.x + 3.0f, p.y + 3.0f, false));
-            g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre (p));
-            g.setColour (Colours::black.withAlpha (0.55f));
-            g.drawLine (p.x - 2.2f, p.y + 1.0f, p.x + 2.2f, p.y - 1.0f, 0.9f);
-            g.drawLine (p.x - 1.0f, p.y - 2.2f, p.x + 1.0f, p.y + 2.2f, 0.9f);
-        }
+        const auto c = col.toFloat().reduced (24.0f, 0.0f);
+        g.setColour (Colours::white.withAlpha (0.14f));
+        for (float y : { c.getY() + 58.0f, c.getY() + 196.0f })
+            g.drawHorizontalLine ((int) y, c.getX(), c.getRight());
     }
 
     // ---- the cabinet, front on: the same tolex, piping and corner caps as the amp heads
@@ -2102,6 +2092,37 @@ void CabPage::drawCab (juce::Graphics& g, float alpha, juce::Colour accent)
         g.setFont (engraved (11.0f, 0.2f));
         g.drawText (String (i + 1), Rectangle<float> (24.0f, 14.0f).withCentre (c.translated (-r * 0.8f, -r * 0.84f)), Justification::centred);
     }
+
+    // ---- grille cloth stretched over the baffle: the speakers show through faintly
+    {
+        Path cloth; cloth.addRoundedRectangle (baffle, 3.0f);
+        g.setColour (Colour (0xff111113).withAlpha (0.78f));
+        g.fillPath (cloth);
+        fillTextured (g, cloth, clothTexture(), 0.9f);
+        g.saveState();
+        g.reduceClipRegion (cloth);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), baffle.getCentreX(), baffle.getY(), Colours::black.withAlpha (0.35f), baffle.getCentreX(), baffle.getBottom(), false));
+        g.fillRect (baffle);
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.6f), 0.0f, baffle.getY(), Colours::transparentBlack, 0.0f, baffle.getY() + 18.0f, false));
+        g.fillRect (baffle);
+        g.restoreState();
+        // the miked speaker's outline and the speaker numbers stay readable on the cloth
+        for (int i = 0; i < n; ++i)
+        {
+            const auto c = speakerCentreAt (i);
+            const bool miked = i == mikedSpeaker();
+            g.setColour (Colours::white.withAlpha (miked ? 0.10f : 0.05f));
+            g.drawEllipse (Rectangle<float> (r * 2.1f, r * 2.1f).withCentre (c), 1.0f);
+            if (miked)
+            {
+                g.setColour (accent.withAlpha (0.5f * alpha));
+                g.drawEllipse (Rectangle<float> (r * 2.28f, r * 2.28f).withCentre (c), 1.4f);
+            }
+            g.setColour (Colours::white.withAlpha (miked ? 0.75f : 0.3f));
+            g.setFont (engraved (11.0f, 0.2f));
+            g.drawText (String (i + 1), Rectangle<float> (24.0f, 14.0f).withCentre (c.translated (-r * 0.8f, -r * 0.84f)), Justification::centred);
+        }
+    }
 }
 
 void CabPage::paint (juce::Graphics& g)
@@ -2123,6 +2144,8 @@ void CabPage::paint (juce::Graphics& g)
     const auto mp = c + Point<float> (std::cos (micAngle), std::sin (micAngle)) * (pos * r * 0.95f);
     const int micType = roundToInt (shownMic);
 
+    g.saveState();
+    g.reduceClipRegion (cabView);   // the mic and its cable end at the cabinet's edge
     // ---- the microphone in perspective: grille pointing into the cone, body coming toward you
     {
         const float u = r * (0.12f - 0.03f * dist);                    // closer to the cone = bigger
@@ -2242,6 +2265,8 @@ void CabPage::paint (juce::Graphics& g)
         }
     }
 
+    g.restoreState();
+
     // readout under the cab
     g.setColour (Palette::text.withAlpha (0.85f));
     g.setFont (spaced (12.0f, true, 0.25f));
@@ -2262,39 +2287,41 @@ void CabPage::paint (juce::Graphics& g)
 
 void CabPage::resized()
 {
-    auto r = getLocalBounds().reduced (24, 12);
-    side = r.removeFromRight (340);
-    r.removeFromRight (24);
-    title.setBounds (r.removeFromTop (24));
-    hint.setBounds (r.removeFromBottom (22));
-    r.removeFromBottom (36);
-    cabView = r.reduced (10, 10);
+    auto r = getLocalBounds().reduced (20, 10);
+    title.setBounds (r.removeFromTop (22));
+    hint.setBounds (r.removeFromBottom (20));
+    r.removeFromBottom (30);                         // the readout under the cab
+    leftCol  = r.removeFromLeft (220);
+    rightCol = r.removeFromRight (220);
+    cabView  = r.reduced (18, 10);
 
-    auto s = side.reduced (20, 16);
-    cabOn.setBounds (s.removeFromTop (26).removeFromLeft (90));
-    s.removeFromTop (6);
-    cabTitle.setBounds (s.removeFromTop (18));
-    for (auto* b : cabButtons) { b->setBounds (s.removeFromTop (26)); s.removeFromTop (3); }
-    s.removeFromTop (8);
-    micTitle.setBounds (s.removeFromTop (18));
+    auto picker = [] (juce::Rectangle<int> row, juce::TextButton& prev, juce::ComboBox& box, juce::TextButton& next)
     {
-        auto row1 = s.removeFromTop (26); s.removeFromTop (3);
-        auto row2 = s.removeFromTop (26);
-        for (int i = 0; i < micButtons.size(); ++i)
-        {
-            auto& row = i < 2 ? row1 : row2;
-            micButtons[i]->setBounds (i % 2 == 0 ? row.removeFromLeft (row.getWidth() / 2 - 2) : row.withTrimmedLeft (2));
-        }
-    }
-    s.removeFromTop (8);
-    auto knobs = s.removeFromTop (104);
-    if (posKnob != nullptr)  posKnob->setBounds (knobs.removeFromLeft (knobs.getWidth() / 2).reduced (10, 0));
-    if (distKnob != nullptr) distKnob->setBounds (knobs.reduced (10, 0));
-    s.removeFromTop (6);
-    irTitle.setBounds (s.removeFromTop (18));
-    irLabel.setBounds (s.removeFromTop (24));
-    s.removeFromTop (6);
-    auto irRow = s.removeFromTop (30);
+        prev.setBounds (row.removeFromLeft (26).withSizeKeepingCentre (22, 22));
+        next.setBounds (row.removeFromRight (26).withSizeKeepingCentre (22, 22));
+        box.setBounds (row.reduced (4, 2));
+    };
+
+    // left: the microphone
+    auto L = leftCol.reduced (8, 6);
+    micTitle.setBounds (L.removeFromTop (18));
+    picker (L.removeFromTop (32), micPrev, micBox, micNext);
+    L.removeFromTop (14);
+    auto knobs = L.removeFromTop (118);
+    if (posKnob != nullptr)  posKnob->setBounds (knobs.removeFromLeft (knobs.getWidth() / 2).reduced (4, 0));
+    if (distKnob != nullptr) distKnob->setBounds (knobs.reduced (4, 0));
+    L.removeFromTop (22);
+    cabOn.setBounds (L.removeFromTop (26).withSizeKeepingCentre (90, 26));
+
+    // right: the cabinet, or your own impulse response instead
+    auto R = rightCol.reduced (8, 6);
+    cabTitle.setBounds (R.removeFromTop (18));
+    picker (R.removeFromTop (32), cabPrev, cabBox, cabNext);
+    R.removeFromTop (30);
+    irTitle.setBounds (R.removeFromTop (18));
+    irLabel.setBounds (R.removeFromTop (36));
+    R.removeFromTop (6);
+    auto irRow = R.removeFromTop (30);
     loadIRButton.setBounds (irRow.removeFromLeft (irRow.getWidth() / 2 - 4));
     irRow.removeFromLeft (8);
     clearIRButton.setBounds (irRow);

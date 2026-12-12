@@ -194,14 +194,15 @@ private:
     int amp = -1;
 
     juce::Label title, cabTitle, micTitle, irTitle, hint;
-    juce::OwnedArray<juce::TextButton> cabButtons, micButtons;
+    juce::ComboBox cabBox, micBox;                              // pickers with < > arrows either side
+    juce::TextButton cabPrev, cabNext, micPrev, micNext;
     std::unique_ptr<Knob> posKnob, distKnob;
     juce::ToggleButton cabOn { "CAB" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> cabOnAtt;
     juce::Label irLabel;
     juce::TextButton loadIRButton { "LOAD IR" }, clearIRButton { "CLEAR" };
 
-    juce::Rectangle<int> cabView, side;
+    juce::Rectangle<int> cabView, leftCol, rightCol;
     void drawCab (juce::Graphics&, float alpha, juce::Colour accent);
     juce::Image cabCache;              // panel, cabinet and speakers; the mic animates on top
     juce::String cabCacheKey;

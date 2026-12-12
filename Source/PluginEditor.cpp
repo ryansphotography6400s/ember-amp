@@ -1945,92 +1945,177 @@ float CabPage::speakerRadius() const
     return juce::jmin (v.getWidth() * 0.21f, v.getHeight() * 0.22f);
 }
 
-void CabPage::paint (juce::Graphics& g)
+void CabPage::drawCab (juce::Graphics& g, float alpha, juce::Colour accent)
 {
     using namespace juce;
     const auto theme = AmpPage::themeFor (amp);
-    const auto accent = EmberAmpEditor::ampAccent (amp);
-    const bool light = theme.lightPanel;
-    const float alpha = shownIR || ! shownOn ? 0.45f : 1.0f;
 
-    // ---- side panel
+    // ---- side panel: a dark brushed control plate with corner screws
     {
         const auto sp = side.toFloat();
-        g.setColour (Colour (0xff0d0e12).withAlpha (0.85f));
-        g.fillRoundedRectangle (sp, 10.0f);
-        g.setColour (Colours::white.withAlpha (0.07f));
-        g.drawRoundedRectangle (sp.reduced (0.5f), 10.0f, 1.0f);
+        Path plate; plate.addRoundedRectangle (sp, 6.0f);
+        DropShadow (Colours::black.withAlpha (0.7f), 22, { 0, 10 }).drawForPath (g, plate);
+        g.saveState();
+        g.reduceClipRegion (plate);
+        fillBrushed (g, sp, Colour (0xff2a2b30), Colour (0xff131417), 0.02f);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.04f), sp.getX(), sp.getY(), Colours::transparentWhite, sp.getX() + sp.getWidth() * 0.7f, sp.getBottom(), false));
+        g.fillRect (sp);
+        g.restoreState();
+        g.setColour (Colours::white.withAlpha (0.12f));
+        g.drawRoundedRectangle (sp.reduced (0.5f), 6.0f, 1.0f);
+        for (auto p : { sp.getTopLeft().translated (10.0f, 10.0f), sp.getTopRight().translated (-10.0f, 10.0f),
+                        sp.getBottomLeft().translated (10.0f, -10.0f), sp.getBottomRight().translated (-10.0f, -10.0f) })
+        {
+            g.setGradientFill (ColourGradient (Colour (0xffc9ccd1), p.x - 3.0f, p.y - 3.0f, Colour (0xff4a4d53), p.x + 3.0f, p.y + 3.0f, false));
+            g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre (p));
+            g.setColour (Colours::black.withAlpha (0.55f));
+            g.drawLine (p.x - 2.2f, p.y + 1.0f, p.x + 2.2f, p.y - 1.0f, 0.9f);
+            g.drawLine (p.x - 1.0f, p.y - 2.2f, p.x + 1.0f, p.y + 2.2f, 0.9f);
+        }
     }
 
-    // ---- the cabinet, front on: sculpted frame like the amp, speakers behind open baffle
+    // ---- the cabinet, front on: the same tolex, piping and corner caps as the amp heads
     const auto v = cabView.toFloat();
-    g.setColour (Colours::black.withAlpha (0.5f));
-    g.fillRoundedRectangle (v.translated (0.0f, 8.0f), 28.0f);
-    Path frame; frame.addRoundedRectangle (v, 28.0f);
+    const float R = 14.0f;
+    Path box; box.addRoundedRectangle (v, R);
+    DropShadow (Colours::black.withAlpha (0.75f), 34, { 0, 16 }).drawForPath (g, box);
     g.setGradientFill (ColourGradient (theme.chassisTop, v.getX(), v.getY(), theme.chassisBottom, v.getX(), v.getBottom(), false));
-    g.fillPath (frame);
-    g.setColour (Colours::white.withAlpha (light ? 0.6f : 0.14f));
-    g.drawRoundedRectangle (v.reduced (1.0f), 27.0f, 1.5f);
-
-    auto baffle = v.reduced (30.0f, 28.0f);
-    g.setColour (Colours::black.withAlpha (light ? 0.25f : 0.6f));
-    g.fillRoundedRectangle (baffle.expanded (2.0f), 8.0f);
-    g.setGradientFill (ColourGradient (Colour (0xff1e1f23), baffle.getX(), baffle.getY(), Colour (0xff111215), baffle.getX(), baffle.getBottom(), false));
-    g.fillRoundedRectangle (baffle, 8.0f);
+    g.fillPath (box);
+    fillTextured (g, box, leatherTexture());
     {
-        Path b; b.addRoundedRectangle (baffle, 8.0f);
-        fillTextured (g, b, tolexTexture(), 0.8f);
+        g.saveState();
+        g.reduceClipRegion (box);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.07f), v.getCentreX(), v.getY(), Colours::black.withAlpha (0.35f), v.getCentreX(), v.getBottom(), false));
+        g.fillRect (v);
+        ColourGradient ends (Colours::black.withAlpha (0.35f), v.getX(), v.getCentreY(), Colours::black.withAlpha (0.35f), v.getRight(), v.getCentreY(), false);
+        ends.addColour (0.12, Colours::transparentBlack);
+        ends.addColour (0.88, Colours::transparentBlack);
+        g.setGradientFill (ends);
+        g.fillRect (v);
+        g.restoreState();
+    }
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.22f), v.getCentreX(), v.getY(), Colours::transparentWhite, v.getCentreX(), v.getY() + 6.0f, false));
+    g.strokePath (box, PathStrokeType (1.6f));
+    {
+        Path pipe; pipe.addRoundedRectangle (v.reduced (10.0f), R - 5.0f);
+        g.setColour (Colours::black.withAlpha (0.6f));
+        g.strokePath (pipe, PathStrokeType (1.6f), AffineTransform::translation (0.0f, 1.2f));
+        g.setColour (theme.grilleLine.withAlpha (0.55f));
+        g.strokePath (pipe, PathStrokeType (1.2f));
+    }
+    for (auto [cx, cy, dx, dy] : { std::tuple<float, float, float, float> { v.getX(), v.getY(), 1.0f, 1.0f }, { v.getRight(), v.getY(), -1.0f, 1.0f },
+                                   { v.getX(), v.getBottom(), 1.0f, -1.0f }, { v.getRight(), v.getBottom(), -1.0f, -1.0f } })
+    {
+        const auto cr = Rectangle<float> (cx - (dx < 0 ? 30.0f : 3.0f), cy - (dy < 0 ? 30.0f : 3.0f), 33.0f, 33.0f);
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.fillRoundedRectangle (cr.translated (0.0f, 2.0f), 9.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff5a5d64), cr.getX(), cr.getY(), Colour (0xff151619), cr.getRight(), cr.getBottom(), false));
+        g.fillRoundedRectangle (cr, 9.0f);
+        g.setColour (Colours::white.withAlpha (0.22f));
+        g.drawRoundedRectangle (cr.reduced (0.6f), 9.0f, 0.8f);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.45f), cr.getX() + 8.0f, cr.getY() + 6.0f,
+                                           Colours::transparentWhite, cr.getX() + 18.0f, cr.getY() + 14.0f, true));
+        g.fillRoundedRectangle (cr.reduced (2.0f), 7.0f);
+        const auto rv = cr.getCentre().translated (dx * 5.0f, dy * 5.0f);
+        g.setGradientFill (ColourGradient (Colour (0xffc9ccd1), rv.x - 2.0f, rv.y - 2.0f, Colour (0xff4a4d53), rv.x + 2.0f, rv.y + 2.0f, false));
+        g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre (rv));
     }
 
+    // ---- open baffle: a dark board recessed into the box
+    const auto baffle = v.reduced (30.0f, 28.0f);
+    g.setColour (Colours::black.withAlpha (0.85f));
+    g.fillRoundedRectangle (baffle.expanded (3.0f), 4.0f);
+    {
+        Path b; b.addRoundedRectangle (baffle, 3.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff1a1b1f), baffle.getX(), baffle.getY(), Colour (0xff09090b), baffle.getX(), baffle.getBottom(), false));
+        g.fillPath (b);
+        fillTextured (g, b, tolexTexture(), 0.6f);
+        g.saveState();
+        g.reduceClipRegion (b);
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.7f), 0.0f, baffle.getY(), Colours::transparentBlack, 0.0f, baffle.getY() + 22.0f, false));
+        g.fillRect (baffle);
+        g.restoreState();
+    }
+
+    // ---- speakers: stamped steel frame, surround roll, paper cone with ribs and fibres, glossy dust cap
     const int n = speakerCount();
     const float r = speakerRadius();
-    const auto v2 = cabView.toFloat().reduced (40.0f, 36.0f);
-    juce::ignoreUnused (v2);
-    Array<Point<float>> centres;
-    for (int i = 0; i < n; ++i) centres.add (speakerCentreAt (i));
-
-    for (int i = 0; i < centres.size(); ++i)
+    for (int i = 0; i < n; ++i)
     {
-        const auto c = centres[i];
+        const auto c = speakerCentreAt (i);
         const bool miked = i == mikedSpeaker();
-        // basket rim, cone, surround, dust cap
-        g.setColour (Colours::black.withAlpha (0.6f));
-        g.fillEllipse (Rectangle<float> (r * 2.12f, r * 2.12f).withCentre (c.translated (0.0f, 3.0f)));
-        g.setGradientFill (ColourGradient (Colour (0xff5b5e65).withMultipliedAlpha (alpha), c.x, c.y - r, Colour (0xff1c1d21).withMultipliedAlpha (alpha), c.x, c.y + r, false));
-        g.fillEllipse (Rectangle<float> (r * 2.08f, r * 2.08f).withCentre (c));
-        g.setGradientFill (ColourGradient (Colour (0xff2c2d32), c.x - r * 0.3f, c.y - r, Colour (0xff0b0b0d), c.x + r * 0.3f, c.y + r, false));
-        g.fillEllipse (Rectangle<float> (r * 1.92f, r * 1.92f).withCentre (c));
-        for (int k = 0; k < 9; ++k)   // concentric ridges in the cone
+
+        g.setColour (Colours::black.withAlpha (0.65f));
+        g.fillEllipse (Rectangle<float> (r * 2.2f, r * 2.2f).withCentre (c.translated (0.0f, 4.0f)));
+        // steel frame with mounting bolts
+        g.setGradientFill (ColourGradient (Colour (0xff6a6d74).withMultipliedAlpha (alpha), c.x - r * 0.5f, c.y - r, Colour (0xff1a1b1e).withMultipliedAlpha (alpha), c.x + r * 0.5f, c.y + r, false));
+        g.fillEllipse (Rectangle<float> (r * 2.12f, r * 2.12f).withCentre (c));
+        for (int k = 0; k < 8; ++k)
         {
-            const float f = 0.40f + 0.055f * (float) k;
-            g.setColour (Colours::white.withAlpha (0.045f));
-            g.drawEllipse (Rectangle<float> (r * 2.0f * f, r * 2.0f * f).withCentre (c.translated (0.0f, -0.8f)), 1.0f);
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.drawEllipse (Rectangle<float> (r * 2.0f * f, r * 2.0f * f).withCentre (c.translated (0.0f, 0.8f)), 1.0f);
+            const float a = MathConstants<float>::twoPi * (float) k / 8.0f + 0.39f;
+            const auto bp = c + Point<float> (std::sin (a), -std::cos (a)) * (r * 1.0f);
+            g.setColour (Colours::black.withAlpha (0.6f));
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre (bp.translated (0.4f, 0.8f)));
+            g.setGradientFill (ColourGradient (Colour (0xffd5d8dc).withMultipliedAlpha (alpha), bp.x - 2.0f, bp.y - 2.0f, Colour (0xff55595f).withMultipliedAlpha (alpha), bp.x + 2.0f, bp.y + 2.0f, false));
+            g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre (bp));
         }
-        for (int k = 0; k < 4; ++k)   // rim screws
+        // surround roll: lit on the top-left, shadowed bottom-right
+        g.setGradientFill (ColourGradient (Colour (0xff3a3b40), c.x - r * 0.6f, c.y - r * 0.8f, Colour (0xff060607), c.x + r * 0.6f, c.y + r * 0.8f, false));
+        g.fillEllipse (Rectangle<float> (r * 1.94f, r * 1.94f).withCentre (c));
+        // paper cone
+        ColourGradient cone (Colour (0xff2b2b2e).withMultipliedAlpha (alpha), c.x - r * 0.25f, c.y - r * 0.3f, Colour (0xff0d0d0f), c.x + r * 0.9f, c.y + r * 0.9f, true);
+        g.setGradientFill (cone);
+        g.fillEllipse (Rectangle<float> (r * 1.76f, r * 1.76f).withCentre (c));
+        g.setColour (Colours::white.withAlpha (0.025f));
+        for (int k = 0; k < 72; ++k)   // paper fibres
         {
-            const float a = MathConstants<float>::halfPi * (float) k;
-            const auto sp = c + Point<float> (std::sin (a), -std::cos (a)) * (r * 0.985f);
-            g.setColour (Colour (0xff8d9097).withMultipliedAlpha (alpha));
-            g.fillEllipse (Rectangle<float> (4.0f, 4.0f).withCentre (sp));
+            const float a = MathConstants<float>::twoPi * (float) k / 72.0f;
+            g.drawLine (c.x + r * 0.36f * std::sin (a), c.y - r * 0.36f * std::cos (a), c.x + r * 0.86f * std::sin (a), c.y - r * 0.86f * std::cos (a), 0.8f);
         }
-        g.setColour (Colours::white.withAlpha (0.10f));
-        g.drawEllipse (Rectangle<float> (r * 1.80f, r * 1.80f).withCentre (c), 2.0f);
-        g.setGradientFill (ColourGradient (Colour (0xff55585f), c.x - r * 0.1f, c.y - r * 0.32f, Colour (0xff141518), c.x + r * 0.1f, c.y + r * 0.32f, false));
-        g.fillEllipse (Rectangle<float> (r * 0.64f, r * 0.64f).withCentre (c));
-        g.setColour (Colours::white.withAlpha (0.18f));
-        g.drawEllipse (Rectangle<float> (r * 0.64f, r * 0.64f).withCentre (c), 1.0f);
+        for (int k = 0; k < 7; ++k)    // pressed ribs
+        {
+            const float f = 0.42f + 0.065f * (float) k;
+            g.setColour (Colours::white.withAlpha (0.05f));
+            g.drawEllipse (Rectangle<float> (r * 2.0f * f, r * 2.0f * f).withCentre (c.translated (-0.5f, -0.8f)), 1.0f);
+            g.setColour (Colours::black.withAlpha (0.4f));
+            g.drawEllipse (Rectangle<float> (r * 2.0f * f, r * 2.0f * f).withCentre (c.translated (0.5f, 0.8f)), 1.0f);
+        }
+        // dust cap: a glossy dome
+        const float dr = r * 0.32f;
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.fillEllipse (Rectangle<float> (dr * 2.15f, dr * 2.15f).withCentre (c.translated (0.0f, 1.5f)));
+        g.setGradientFill (ColourGradient (Colour (0xff5d6067), c.x - dr * 0.4f, c.y - dr * 0.6f, Colour (0xff0e0f11), c.x + dr * 0.6f, c.y + dr, true));
+        g.fillEllipse (Rectangle<float> (dr * 2.0f, dr * 2.0f).withCentre (c));
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.35f), c.x - dr * 0.3f, c.y - dr * 0.8f, Colours::transparentWhite, c.x - dr * 0.3f, c.y - dr * 0.1f, false));
+        g.fillEllipse (Rectangle<float> (dr * 1.1f, dr * 0.7f).withCentre (c.translated (-dr * 0.2f, -dr * 0.45f)));
+        // a soft key light across the whole driver
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.06f), c.x - r, c.y - r, Colours::transparentWhite, c.x, c.y, false));
+        g.fillEllipse (Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c));
+
         if (miked)
         {
-            g.setColour (accent.withAlpha (0.55f * alpha));
-            g.drawEllipse (Rectangle<float> (r * 2.2f, r * 2.2f).withCentre (c), 1.5f);
+            g.setColour (accent.withAlpha (0.6f * alpha));
+            g.drawEllipse (Rectangle<float> (r * 2.28f, r * 2.28f).withCentre (c), 1.6f);
         }
         // speaker number (click a speaker to mic it)
         g.setColour (Colours::white.withAlpha (miked ? 0.8f : 0.35f));
-        g.setFont (spaced (10.0f, true, 0.2f));
-        g.drawText (String (i + 1), Rectangle<float> (24.0f, 14.0f).withCentre (c.translated (-r * 0.78f, -r * 0.82f)), Justification::centred);
+        g.setFont (engraved (11.0f, 0.2f));
+        g.drawText (String (i + 1), Rectangle<float> (24.0f, 14.0f).withCentre (c.translated (-r * 0.8f, -r * 0.84f)), Justification::centred);
     }
+}
+
+void CabPage::paint (juce::Graphics& g)
+{
+    using namespace juce;
+    const auto accent = EmberAmpEditor::ampAccent (amp);
+    const float alpha = shownIR || ! shownOn ? 0.45f : 1.0f;
+
+    // side panel, cabinet and speakers are drawn once per state (the mic animates over them at 60 Hz)
+    const auto key = String (amp) + "|" + String (speakerCount()) + "|" + String (mikedSpeaker()) + "|" + String (alpha) + "|" + String (roundToInt (shownCab));
+    if (key != cabCacheKey) { cabCacheKey = key; cabCache = {}; }
+    paintCached (*this, g, cabCache, [this, alpha, accent] (Graphics& cg) { drawCab (cg, alpha, accent); });
+    const auto v = cabView.toFloat();
+    const float r = speakerRadius();
 
     // ---- the mic, seen from the front: further from the centre = darker tone; nearer = bigger
     const auto c = animDist < 0.0f ? speakerCentre() : animCentre;

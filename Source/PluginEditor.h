@@ -202,6 +202,9 @@ private:
     juce::TextButton loadIRButton { "LOAD IR" }, clearIRButton { "CLEAR" };
 
     juce::Rectangle<int> cabView, side;
+    void drawCab (juce::Graphics&, float alpha, juce::Colour accent);
+    juce::Image cabCache;              // panel, cabinet and speakers; the mic animates on top
+    juce::String cabCacheKey;
     float micAngle = 0.0f;              // where around the cone the mic was dragged (only for drawing)
     float animPos = -1.0f, animDist = -1.0f;   // what's drawn: eases toward the real values
     juce::Point<float> animCentre;

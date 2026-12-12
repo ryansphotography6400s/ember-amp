@@ -836,6 +836,55 @@ void EmberLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& 
 {
     using namespace juce;
     auto r = b.getLocalBounds().toFloat();
+    if (b.getProperties()["batToggle"])
+    {
+        // a chrome bat-lever toggle on a hex nut: lever up = on
+        const bool on = b.getToggleState();
+        const auto ink = (bool) b.getProperties()["darkText"] ? Colour (0xff1a1b1f) : Colour (0xffdedfe3);
+        const auto c = Point<float> (r.getX() + 22.0f, r.getCentreY());
+        g.setFont (engraved (9.0f, 0.3f));
+        g.setColour (ink.withAlpha (on ? 0.95f : 0.5f));
+        g.drawText ("ON", Rectangle<float> (40.0f, 12.0f).withPosition (c.x + 20.0f, c.y - 22.0f), Justification::centredLeft);
+        g.setColour (ink.withAlpha (on ? 0.5f : 0.95f));
+        g.drawText ("OFF", Rectangle<float> (40.0f, 12.0f).withPosition (c.x + 20.0f, c.y + 10.0f), Justification::centredLeft);
+
+        Path hex;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a = MathConstants<float>::pi / 6.0f + (float) i * MathConstants<float>::pi / 3.0f;
+            const auto pt = c + Point<float> (11.0f * std::cos (a), 11.0f * std::sin (a));
+            if (i == 0) hex.startNewSubPath (pt); else hex.lineTo (pt);
+        }
+        hex.closeSubPath();
+        g.setColour (Colours::black.withAlpha (0.4f));
+        g.fillPath (hex, AffineTransform::translation (1.0f, 2.0f));
+        g.setGradientFill (ColourGradient (Colour (0xfff2f3f5), c.x - 8.0f, c.y - 10.0f, Colour (0xff5a5e65), c.x + 8.0f, c.y + 10.0f, false));
+        g.fillPath (hex);
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.strokePath (hex, PathStrokeType (0.8f));
+        g.setGradientFill (ColourGradient (Colour (0xff2a2c30), c.x, c.y - 6.0f, Colour (0xff050506), c.x, c.y + 6.0f, false));
+        g.fillEllipse (Rectangle<float> (12.0f, 12.0f).withCentre (c));
+
+        // the lever, foreshortened toward its tip
+        const float dir = on ? -1.0f : 1.0f;
+        Path lever;
+        lever.startNewSubPath (c.x - 3.0f, c.y);
+        lever.lineTo (c.x - 4.5f, c.y + dir * 22.0f);
+        lever.lineTo (c.x + 4.5f, c.y + dir * 22.0f);
+        lever.lineTo (c.x + 3.0f, c.y);
+        lever.closeSubPath();
+        lever.addEllipse (Rectangle<float> (10.0f, 7.0f).withCentre ({ c.x, c.y + dir * 22.0f }));
+        g.setColour (Colours::black.withAlpha (0.45f));
+        g.fillPath (lever, AffineTransform::translation (2.0f, 3.0f));
+        g.setGradientFill (ColourGradient (Colour (0xffffffff), c.x - 4.0f, c.y, Colour (0xff767a81), c.x + 4.5f, c.y, false));
+        g.fillPath (lever);
+        if (highlighted)
+        {
+            g.setColour (Colours::white.withAlpha (0.15f));
+            g.fillEllipse (Rectangle<float> (30.0f, 30.0f).withCentre (c));
+        }
+        return;
+    }
     if (b.getProperties()["vswitch"])
     {
         // a vertical flip switch with a label beside each end
@@ -2239,11 +2288,12 @@ EqPage::EqPage (EmberAmpProcessor& p) : proc (p)
         addAndMakeVisible (topKnobs.add (new Knob (p.apvts, topIds[i], topNames[i], Palette::accent, "amp", Palette::text, 9.5f)));
     for (int b = 0; b < 4; ++b)
         addAndMakeVisible (gainKnobs.add (new Knob (p.apvts, "eqGain" + juce::String (b + 1), "Gain", Palette::accent, "amp", Palette::text, 9.5f)));
-    power.getProperties().set ("vswitch", true);
+    power.getProperties().set ("batToggle", true);
     power.getProperties().set ("topText", "ON");
     power.getProperties().set ("bottomText", "OFF");
     power.getProperties().set ("onIsTop", true);
     power.setTooltip ("Whole EQ on / off: the 4 bands and the low / high cut (after the amp and cab)");
+    power.onStateChange = [this] { repaint (face.withLeft (face.getRight() - 136)); };   // pilot lamp follows the switch
     addAndMakeVisible (power);
     powerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "eqOn", power);
     startTimerHz (60);
@@ -2393,11 +2443,30 @@ void EqPage::paint (juce::Graphics& g)
         g.setFont (spaced (11.0f, true, 0.25f));
         g.drawText ("EQ OFF", ca.reduced (24.0f, 16.0f), Justification::topRight);
     }
-    // glass: a faint glare across the top of the screen
+    // glass: fine scanlines, darker edges where the screen sits in the bezel, and a diagonal reflection
     {
         const auto scr = ca.reduced (12.0f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.045f), scr.getX(), scr.getY(), Colours::transparentWhite, scr.getX(), scr.getCentreY(), false));
-        g.fillRoundedRectangle (scr.withHeight (scr.getHeight() * 0.5f), 4.0f);
+        g.saveState();
+        g.reduceClipRegion (scr.toNearestInt());
+        g.setColour (Colours::black.withAlpha (0.16f));
+        for (float y = scr.getY(); y < scr.getBottom(); y += 3.0f)
+            g.drawHorizontalLine ((int) y, scr.getX(), scr.getRight());
+        for (auto [x0, x1] : { std::pair<float, float> { scr.getX(), scr.getX() + 40.0f }, { scr.getRight(), scr.getRight() - 40.0f } })
+        {
+            g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.45f), x0, 0.0f, Colours::transparentBlack, x1, 0.0f, false));
+            g.fillRect (scr);
+        }
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.55f), 0.0f, scr.getY(), Colours::transparentBlack, 0.0f, scr.getY() + 14.0f, false));
+        g.fillRect (scr);
+        Path glare;
+        glare.startNewSubPath (scr.getX() + scr.getWidth() * 0.18f, scr.getY());
+        glare.lineTo (scr.getX() + scr.getWidth() * 0.42f, scr.getY());
+        glare.lineTo (scr.getX() + scr.getWidth() * 0.30f, scr.getBottom());
+        glare.lineTo (scr.getX() + scr.getWidth() * 0.06f, scr.getBottom());
+        glare.closeSubPath();
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), scr.getX(), scr.getY(), Colours::white.withAlpha (0.0f), scr.getX(), scr.getBottom(), false));
+        g.fillPath (glare);
+        g.restoreState();
     }
 
     }
@@ -2406,19 +2475,35 @@ void EqPage::paint (juce::Graphics& g)
     const auto area = unit.expanded (30);
     if (! g.clipRegionIntersects (area)) return;
     const float scale = Component::getApproximateScaleFactorForComponent (this);
-    if (unitCache.isNull() || unitCacheAmp != amp || unitCacheOn != on)
+    if (unitCache.isNull() || unitCacheAmp != amp)
     {
         unitCache = Image (Image::ARGB, roundToInt ((float) area.getWidth() * scale), roundToInt ((float) area.getHeight() * scale), true);
         Graphics ug (unitCache);
         ug.addTransform (AffineTransform::translation ((float) -area.getX(), (float) -area.getY()).scaled (scale));
-        drawUnit (ug, on, accent);
+        drawUnit (ug);
         unitCacheAmp = amp;
-        unitCacheOn = on;
     }
     g.drawImage (unitCache, area.toFloat());
+
+    // pilot lamp, drawn live so it follows the power switch at once
+    const auto f = face.toFloat();
+    const auto nameBox = Rectangle<float> (f.getRight() - 136.0f, f.getY(), 136.0f, f.getHeight());
+    const auto lamp = nameBox.getCentre().translated (0.0f, 34.0f);
+    if (on)
+    {
+        g.setGradientFill (ColourGradient (accent.withAlpha (0.55f), lamp.x, lamp.y, accent.withAlpha (0.0f), lamp.x + 22.0f, lamp.y, true));
+        g.fillEllipse (Rectangle<float> (44.0f, 44.0f).withCentre (lamp));
+    }
+    g.setGradientFill (ColourGradient (Colour (0xffeceef0), lamp.x - 10.0f, lamp.y - 10.0f, Colour (0xff4c4f55), lamp.x + 10.0f, lamp.y + 10.0f, false));
+    g.fillEllipse (Rectangle<float> (22.0f, 22.0f).withCentre (lamp));
+    g.setGradientFill (ColourGradient (on ? accent.brighter (0.9f) : accent.darker (1.5f), lamp.x - 2.0f, lamp.y - 3.0f,
+                                       on ? accent.darker (0.4f) : Colour (0xff101012), lamp.x + 7.0f, lamp.y + 7.0f, true));
+    g.fillEllipse (Rectangle<float> (15.0f, 15.0f).withCentre (lamp));
+    g.setColour (Colours::white.withAlpha (on ? 0.8f : 0.3f));
+    g.fillEllipse (Rectangle<float> (4.0f, 3.0f).withCentre (lamp.translated (-2.5f, -3.0f)));
 }
 
-void EqPage::drawUnit (juce::Graphics& g, bool on, juce::Colour accent)
+void EqPage::drawUnit (juce::Graphics& g)
 {
     using namespace juce;
     const auto th = AmpPage::themeFor (jmax (0, amp));
@@ -2427,6 +2512,10 @@ void EqPage::drawUnit (juce::Graphics& g, bool on, juce::Colour accent)
     auto u = unit.toFloat();
     Path whole; whole.addRoundedRectangle (u, 4.0f);
     DropShadow (Colours::black.withAlpha (0.75f), 28, { 0, 12 }).drawForPath (g, whole);
+    // the steel box behind the front panel, showing below it
+    const auto box = u.reduced (40.0f, 0.0f).withTop (u.getBottom() - 4.0f).withHeight (12.0f);
+    g.setGradientFill (ColourGradient (Colour (0xff2a2b2f), box.getX(), box.getY(), Colour (0xff09090a), box.getX(), box.getBottom(), false));
+    g.fillRect (box);
 
     // rack ears with slotted holes
     for (auto ear : { u.withWidth (34.0f), u.withLeft (u.getRight() - 34.0f) })
@@ -2441,6 +2530,17 @@ void EqPage::drawUnit (juce::Graphics& g, bool on, juce::Colour accent)
             g.fillRoundedRectangle (slot, 4.0f);
             g.setColour (Colours::white.withAlpha (0.12f));
             g.drawHorizontalLine ((int) slot.getBottom(), slot.getX() + 3.0f, slot.getRight() - 3.0f);
+            // rack screw with a washer
+            const auto sc = slot.getCentre().translated (-2.0f, 0.0f);
+            g.setColour (Colours::black.withAlpha (0.5f));
+            g.fillEllipse (Rectangle<float> (14.0f, 14.0f).withCentre (sc.translated (0.5f, 1.5f)));
+            g.setGradientFill (ColourGradient (Colour (0xffd5d8dc), sc.x - 6.0f, sc.y - 6.0f, Colour (0xff5d6168), sc.x + 6.0f, sc.y + 6.0f, false));
+            g.fillEllipse (Rectangle<float> (13.0f, 13.0f).withCentre (sc));
+            g.setGradientFill (ColourGradient (Colour (0xfff0f1f3), sc.x - 4.0f, sc.y - 4.0f, Colour (0xff7a7e85), sc.x + 4.0f, sc.y + 4.0f, false));
+            g.fillEllipse (Rectangle<float> (9.0f, 9.0f).withCentre (sc));
+            g.setColour (Colours::black.withAlpha (0.6f));
+            g.drawLine (sc.x - 3.0f, sc.y, sc.x + 3.0f, sc.y, 1.1f);
+            g.drawLine (sc.x, sc.y - 3.0f, sc.x, sc.y + 3.0f, 1.1f);
         }
     }
 
@@ -2448,6 +2548,11 @@ void EqPage::drawUnit (juce::Graphics& g, bool on, juce::Colour accent)
     const auto pl = u.reduced (34.0f, 0.0f);
     fillBrushed (g, pl, th.panelTop, th.panelBottom, light ? 0.045f : 0.02f);
     g.setGradientFill (ColourGradient (Colours::white.withAlpha (light ? 0.10f : 0.03f), pl.getX(), pl.getY(), Colours::black.withAlpha (light ? 0.14f : 0.25f), pl.getX(), pl.getBottom(), false));
+    g.fillRect (pl);
+    // key light from the top left, falling off across the plate
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (light ? 0.10f : 0.04f), pl.getX(), pl.getY(), Colours::transparentWhite, pl.getX() + pl.getWidth() * 0.6f, pl.getBottom(), false));
+    g.fillRect (pl);
+    g.setGradientFill (ColourGradient (Colours::transparentBlack, pl.getRight() - pl.getWidth() * 0.25f, pl.getCentreY(), Colours::black.withAlpha (0.18f), pl.getRight(), pl.getCentreY(), false));
     g.fillRect (pl);
     g.setColour (Colours::white.withAlpha (light ? 0.7f : 0.1f));
     g.drawHorizontalLine ((int) pl.getY() + 1, pl.getX(), pl.getRight());
@@ -2484,19 +2589,6 @@ void EqPage::drawUnit (juce::Graphics& g, bool on, juce::Colour accent)
     g.setFont (engraved (9.0f, 0.3f));
     g.setColour (ink.withAlpha (0.7f));
     g.drawText ("4-BAND EQUALIZER", nameBox.withHeight (12.0f).withCentre (nameBox.getCentre().translated (0.0f, 6.0f)), Justification::centred);
-    const auto lamp = nameBox.getCentre().translated (0.0f, 34.0f);
-    if (on)
-    {
-        g.setGradientFill (ColourGradient (accent.withAlpha (0.55f), lamp.x, lamp.y, accent.withAlpha (0.0f), lamp.x + 22.0f, lamp.y, true));
-        g.fillEllipse (Rectangle<float> (44.0f, 44.0f).withCentre (lamp));
-    }
-    g.setGradientFill (ColourGradient (Colour (0xffeceef0), lamp.x - 10.0f, lamp.y - 10.0f, Colour (0xff4c4f55), lamp.x + 10.0f, lamp.y + 10.0f, false));
-    g.fillEllipse (Rectangle<float> (22.0f, 22.0f).withCentre (lamp));
-    g.setGradientFill (ColourGradient (on ? accent.brighter (0.9f) : accent.darker (1.5f), lamp.x - 2.0f, lamp.y - 3.0f,
-                                       on ? accent.darker (0.4f) : Colour (0xff101012), lamp.x + 7.0f, lamp.y + 7.0f, true));
-    g.fillEllipse (Rectangle<float> (15.0f, 15.0f).withCentre (lamp));
-    g.setColour (Colours::white.withAlpha (on ? 0.8f : 0.3f));
-    g.fillEllipse (Rectangle<float> (4.0f, 3.0f).withCentre (lamp.translated (-2.5f, -3.0f)));
 }
 
 // the graph runs from 20 Hz to the top of what your audio device carries (20 kHz at 44.1 / 48 kHz)

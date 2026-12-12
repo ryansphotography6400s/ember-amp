@@ -230,10 +230,9 @@ private:
     juce::Rectangle<int> curveArea, unit, face;
     juce::Rectangle<float> plot;      // the graph inside curveArea
     int amp = -1, dragBand = -1;
-    void drawUnit (juce::Graphics&, bool on, juce::Colour accent);
-    juce::Image unitCache;            // the rack unit, redrawn only on resize, amp change or on/off
+    void drawUnit (juce::Graphics&);
+    juce::Image unitCache;            // the rack unit, redrawn only on resize or amp change
     int unitCacheAmp = -1;
-    bool unitCacheOn = false;
     double topHz() const;
     void timerCallback() override { if (isShowing()) refresh(); }   // 60 fps: the graph follows the knobs smoothly
     float xForHz (double hz) const;

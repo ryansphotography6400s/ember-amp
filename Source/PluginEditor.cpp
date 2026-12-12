@@ -2123,10 +2123,10 @@ void CabPage::paint (juce::Graphics& g)
     const auto mp = c + Point<float> (std::cos (micAngle), std::sin (micAngle)) * (pos * r * 0.95f);
     const int micType = roundToInt (shownMic);
 
-    // ---- the microphone in side view: grille at the mic spot, body lying across the speaker to the right
+    // ---- the microphone hung over the cab: grille down on the mic spot, body rising to the top with the cable
     {
         const float u = r * (0.13f - 0.035f * dist);               // closer = bigger
-        const float tilt = 0.22f;                                   // body runs slightly downhill
+        const float tilt = -MathConstants<float>::halfPi + 0.16f;   // body rises almost straight up, leaning slightly right
         const auto toScreen = AffineTransform::translation (-u * 1.3f, 0.0f).rotated (tilt).translated (mp.x, mp.y);   // grille centred on the mic spot
 
         // a horizontal cylinder segment in local space (x along the mic, y across), lit from above
@@ -2188,7 +2188,7 @@ void CabPage::paint (juce::Graphics& g)
             const auto cEnd = Point<float> (len + u * 0.3f, 0.0f).transformedBy (toScreen);
             Path cable;
             cable.startNewSubPath (cEnd);
-            cable.cubicTo (cEnd + Point<float> (u * 4.0f, u * 1.5f), cEnd + Point<float> (u * 5.0f, u * 10.0f), cEnd + Point<float> (u * 3.0f, u * 30.0f));
+            cable.cubicTo (cEnd + Point<float> (u * 0.6f, -u * 5.0f), cEnd + Point<float> (u * 2.5f, -u * 12.0f), cEnd + Point<float> (u * 2.0f, -u * 40.0f));   // up and out of the cab
             g.setColour (Colours::black.withAlpha (0.45f * alpha));
             g.strokePath (cable, PathStrokeType (u * 0.75f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (4.0f, 3.0f));
             g.setColour (a_ (Colour (0xff0e0e10)));

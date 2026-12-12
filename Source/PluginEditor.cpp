@@ -2123,94 +2123,113 @@ void CabPage::paint (juce::Graphics& g)
     const auto mp = c + Point<float> (std::cos (micAngle), std::sin (micAngle)) * (pos * r * 0.95f);
     const int micType = roundToInt (shownMic);
 
-    // ---- the microphone, seen from the front as it points into the speaker (like looking past it at the cone)
+    // ---- the microphone in three-quarter view: its head on the cone, the body angling out toward you
     {
-        const float u = r * (0.085f - 0.025f * dist);   // closer = bigger
-        // soft shadow on the cone: further back = more offset, softer
-        const float off = 3.0f + 10.0f * dist;
-        g.setGradientFill (ColourGradient (Colours::black.withAlpha ((0.6f - 0.2f * dist) * alpha), mp.x + off, mp.y + off,
-                                           Colours::transparentBlack, mp.x + off + u * 2.2f, mp.y + off, true));
-        g.fillEllipse (Rectangle<float> (u * 4.4f, u * 4.4f).withCentre (mp.translated (off, off)));
+        const float u = r * (0.16f - 0.045f * dist);                // closer = bigger
+        const auto d = Point<float> (0.48f, 0.88f);                  // direction the body runs (down and to the right)
+        const auto nrm = Point<float> (-d.y, d.x);                   // across the body
 
-        auto mesh = [&] (const Path& area, float step, Colour c)
+        // per-type shape and finish: head radius, body radius at head / tail, length, colours, band
+        struct Look { float head, b0, b1, len; Colour top, bottom; Colour band; bool silver; };
+        const Look look = micType == 1 ? Look { 1.3f,  1.1f,  1.1f,  5.5f, Colour (0xff3e4046), Colour (0xff0b0b0d), Colour (0xffc8302a), false }   // ribbon
+                        : micType == 2 ? Look { 0.9f,  0.9f,  0.9f,  7.0f, Colour (0xffeceef1), Colour (0xff7d8189), Colour (0xff2a2b2f), true }    // small condenser
+                        : micType == 3 ? Look { 1.7f,  1.2f,  1.0f,  5.5f, Colour (0xff35373c), Colour (0xff09090a), Colour (0xff8f939a), false }   // large dynamic
+                        :                Look { 1.3f,  0.95f, 0.75f, 6.0f, Colour (0xff5c5f66), Colour (0xff15161a), Colour (0xffb9bdc3), false };  // dynamic
+
+        const auto head = mp;
+        const auto tail = mp + d * (u * look.len);
+        auto bodyPath = [&] (Point<float> shift)
         {
-            g.saveState();
-            g.reduceClipRegion (area);
-            g.setColour (c);
-            const auto b = area.getBounds();
-            for (float d = -b.getHeight(); d < b.getWidth() + b.getHeight(); d += step)
-            {
-                g.drawLine (b.getX() + d, b.getY(), b.getX() + d - b.getHeight(), b.getBottom(), 0.6f);
-                g.drawLine (b.getX() + d - b.getHeight(), b.getY(), b.getX() + d, b.getBottom(), 0.6f);
-            }
-            g.restoreState();
+            Path p;
+            p.startNewSubPath (head + nrm * (u * look.b0) + shift);
+            p.lineTo (tail + nrm * (u * look.b1) + shift);
+            p.lineTo (tail - nrm * (u * look.b1) + shift);
+            p.lineTo (head - nrm * (u * look.b0) + shift);
+            p.closeSubPath();
+            p.addEllipse (Rectangle<float> (u * look.b1 * 2.0f, u * look.b1 * 2.0f).withCentre (tail + shift));
+            return p;
         };
 
-        Rectangle<float> outline;
-        switch (micType)
+        // cast shadow on the cone: further back = more offset and softer
+        const float off = 4.0f + 12.0f * dist;
+        g.setColour (Colours::black.withAlpha ((0.5f - 0.2f * dist) * alpha));
+        g.fillPath (bodyPath ({ off, off * 0.6f }));
+        g.fillEllipse (Rectangle<float> (u * look.head * 2.2f, u * look.head * 2.2f).withCentre (head.translated (off * 0.6f, off * 0.4f)));
+
+        // cable out of the XLR end, dropping out of the cab
         {
-            case 1:   // ribbon: a slim upright bar, dark, with a red stripe
-            {
-                auto body = Rectangle<float> (u * 1.25f, u * 3.6f).withCentre (mp);
-                outline = body;
-                g.setGradientFill (ColourGradient (Colour (0xff4a4c52).withMultipliedAlpha (alpha), body.getX(), body.getY(), Colour (0xff0d0e10).withMultipliedAlpha (alpha), body.getRight(), body.getY(), false));
-                g.fillRoundedRectangle (body, u * 0.35f);
-                Path grille; grille.addRoundedRectangle (body.reduced (u * 0.22f, u * 0.3f).withTrimmedBottom (u * 0.9f), u * 0.2f);
-                g.setColour (Colour (0xff1a1b1e).withMultipliedAlpha (alpha));
-                g.fillPath (grille);
-                mesh (grille, jmax (2.0f, u * 0.22f), Colours::white.withAlpha (0.22f * alpha));
-                g.setColour (Colour (0xffd8322a).withMultipliedAlpha (alpha));
-                g.fillRect (Rectangle<float> (u * 0.16f, u * 0.75f).withCentre ({ body.getCentreX(), body.getBottom() - u * 0.55f }));
-                g.setColour (Colours::white.withAlpha (0.35f * alpha));
-                g.drawRoundedRectangle (body, u * 0.35f, 0.8f);
-                break;
-            }
-            case 2:   // condenser: a big silver disc with a fine mesh
-            {
-                const float rr = u * 1.55f;
-                outline = Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (mp);
-                g.setGradientFill (ColourGradient (Colour (0xfff2f3f5).withMultipliedAlpha (alpha), mp.x - rr * 0.6f, mp.y - rr, Colour (0xff7b7e85).withMultipliedAlpha (alpha), mp.x + rr * 0.6f, mp.y + rr, false));
-                g.fillEllipse (outline);
-                Path grille; grille.addEllipse (outline.reduced (rr * 0.18f));
-                g.setGradientFill (ColourGradient (Colour (0xffcdd0d5).withMultipliedAlpha (alpha), mp.x, mp.y - rr, Colour (0xff5d6067).withMultipliedAlpha (alpha), mp.x, mp.y + rr, false));
-                g.fillPath (grille);
-                mesh (grille, jmax (2.0f, u * 0.2f), Colours::black.withAlpha (0.28f * alpha));
-                g.setColour (Colours::black.withAlpha (0.4f * alpha));
-                g.drawEllipse (outline, 1.0f);
-                break;
-            }
-            case 3:   // large dynamic: black, with long slots across the front
-            {
-                const float rr = u * 1.3f;
-                outline = Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (mp);
-                g.setGradientFill (ColourGradient (Colour (0xff3c3e44).withMultipliedAlpha (alpha), mp.x - rr * 0.5f, mp.y - rr, Colour (0xff08090a).withMultipliedAlpha (alpha), mp.x + rr * 0.5f, mp.y + rr, false));
-                g.fillEllipse (outline);
-                g.setColour (Colours::black.withAlpha (0.8f * alpha));
-                for (int k = -2; k <= 2; ++k)
-                    g.fillRoundedRectangle (Rectangle<float> (rr * 1.2f, rr * 0.12f).withCentre (mp.translated (0.0f, (float) k * rr * 0.28f)), rr * 0.06f);
-                g.setColour (Colours::white.withAlpha (0.25f * alpha));
-                g.drawEllipse (outline.reduced (0.5f), 1.0f);
-                break;
-            }
-            default:  // dynamic: small round head, silver ring around a dark mesh
-            {
-                const float rr = u * 1.0f;
-                outline = Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (mp);
-                g.setGradientFill (ColourGradient (Colour (0xffeef0f2).withMultipliedAlpha (alpha), mp.x - rr * 0.7f, mp.y - rr, Colour (0xff6d7077).withMultipliedAlpha (alpha), mp.x + rr * 0.7f, mp.y + rr, false));
-                g.fillEllipse (outline);
-                Path grille; grille.addEllipse (outline.reduced (rr * 0.28f));
-                g.setColour (Colour (0xff16171a).withMultipliedAlpha (alpha));
-                g.fillPath (grille);
-                mesh (grille, jmax (1.8f, u * 0.2f), Colours::white.withAlpha (0.25f * alpha));
-                g.setColour (Colours::white.withAlpha (0.6f * alpha));
-                g.fillEllipse (Rectangle<float> (rr * 0.35f, rr * 0.22f).withCentre (mp.translated (-rr * 0.45f, -rr * 0.6f)));
-                break;
-            }
+            Path cable;
+            const auto cEnd = tail + d * (u * 1.2f);
+            cable.startNewSubPath (cEnd);
+            cable.cubicTo (cEnd + d * (u * 6.0f), cEnd + Point<float> (u * 2.0f, u * 12.0f), cEnd + Point<float> (u * 1.0f, u * 30.0f));
+            g.setColour (Colours::black.withAlpha (0.45f * alpha));
+            g.strokePath (cable, PathStrokeType (u * 0.75f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (off * 0.5f, off * 0.3f));
+            g.setColour (Colour (0xff0e0e10).withMultipliedAlpha (alpha));
+            g.strokePath (cable, PathStrokeType (u * 0.6f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (Colours::white.withAlpha (0.12f * alpha));
+            g.strokePath (cable, PathStrokeType (u * 0.12f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (-u * 0.15f, 0.0f));
         }
+
+        // body: a shaded cylinder, lit from the top left
+        {
+            const auto lit = head + nrm * (u * look.b0), dark = head - nrm * (u * look.b0);
+            ColourGradient bodyG (look.top.withMultipliedAlpha (alpha), lit.x, lit.y, look.bottom.withMultipliedAlpha (alpha), dark.x, dark.y, false);
+            bodyG.addColour (0.3, look.top.brighter (0.25f).withMultipliedAlpha (alpha));
+            g.setGradientFill (bodyG);
+            g.fillPath (bodyPath ({}));
+            // XLR end cap
+            const auto capC = tail;
+            g.setGradientFill (ColourGradient (Colour (0xffd9dce0).withMultipliedAlpha (alpha), capC.x - u, capC.y - u, Colour (0xff50545a).withMultipliedAlpha (alpha), capC.x + u, capC.y + u, false));
+            g.fillEllipse (Rectangle<float> (u * look.b1 * 1.7f, u * look.b1 * 1.7f).withCentre (capC));
+            // a band partway down (model trim)
+            const auto bc = head + d * (u * look.len * 0.55f);
+            Path band;
+            band.startNewSubPath (bc + nrm * (u * look.b0) - d * (u * 0.25f));
+            band.lineTo (bc + nrm * (u * look.b0) + d * (u * 0.25f));
+            band.lineTo (bc - nrm * (u * look.b0) + d * (u * 0.25f));
+            band.lineTo (bc - nrm * (u * look.b0) - d * (u * 0.25f));
+            band.closeSubPath();
+            g.setColour (look.band.withMultipliedAlpha (alpha));
+            g.fillPath (band);
+            // specular line along the lit side
+            Path spec;
+            spec.startNewSubPath (head + nrm * (u * look.b0 * 0.55f) + d * (u * 0.6f));
+            spec.lineTo (tail + nrm * (u * look.b1 * 0.55f));
+            g.setColour (Colours::white.withAlpha ((look.silver ? 0.7f : 0.28f) * alpha));
+            g.strokePath (spec, PathStrokeType (jmax (1.0f, u * 0.14f), PathStrokeType::curved, PathStrokeType::rounded));
+        }
+
+        // head: the grille facing the cone, foreshortened
+        const float hr = u * look.head;
+        const auto headBox = Rectangle<float> (hr * 2.0f, hr * 2.0f).withCentre (head);
+        {
+            g.setGradientFill (ColourGradient ((look.silver ? Colour (0xffe6e8eb) : Colour (0xff6a6d74)).withMultipliedAlpha (alpha), head.x - hr, head.y - hr,
+                                               (look.silver ? Colour (0xff6e727a) : Colour (0xff1a1b1e)).withMultipliedAlpha (alpha), head.x + hr, head.y + hr, false));
+            g.fillEllipse (headBox);
+            Path grille; grille.addEllipse (headBox.reduced (hr * 0.16f));
+            g.setColour (Colour (0xff121315).withMultipliedAlpha (alpha));
+            g.fillPath (grille);
+            g.saveState();
+            g.reduceClipRegion (grille);
+            g.setColour (Colours::white.withAlpha (0.28f * alpha));
+            const auto gb = grille.getBounds();
+            const float step = jmax (1.8f, hr * 0.2f);
+            for (float t = -gb.getHeight(); t < gb.getWidth() + gb.getHeight(); t += step)
+            {
+                g.drawLine (gb.getX() + t, gb.getY(), gb.getX() + t - gb.getHeight(), gb.getBottom(), 0.6f);
+                g.drawLine (gb.getX() + t - gb.getHeight(), gb.getY(), gb.getX() + t, gb.getBottom(), 0.6f);
+            }
+            g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.35f * alpha), head.x - hr * 0.4f, head.y - hr * 0.7f, Colours::transparentWhite, head.x, head.y, false));
+            g.fillEllipse (headBox);
+            g.restoreState();
+            g.setColour (Colours::white.withAlpha (0.4f * alpha));
+            g.drawEllipse (headBox.reduced (0.5f), 0.9f);
+        }
+
         if (dragging)
         {
             g.setColour (accent.withAlpha (0.9f * alpha));
-            g.drawEllipse (Rectangle<float> (jmax (outline.getWidth(), outline.getHeight()) + 10.0f, jmax (outline.getWidth(), outline.getHeight()) + 10.0f).withCentre (mp), 1.5f);
+            g.drawEllipse (headBox.expanded (6.0f), 1.5f);
         }
     }
 

@@ -244,7 +244,7 @@ static const juce::Image& leatherTexture()
 {
     static juce::Image img = []
     {
-        constexpr int n = 256;
+        static constexpr int n = 256;   // static: MSVC won't let a lambda use a local constexpr without capturing it
         std::vector<float> hgt ((size_t) (n * n));
         juce::Random rng (7);
         for (auto& v : hgt) v = rng.nextFloat();

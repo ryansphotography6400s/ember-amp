@@ -562,9 +562,22 @@ void EmberLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w,
         // amp faceplate knob: printed 0-10 scale, knurled black skirt, black cap with a metal insert
         const bool lightPanel = (bool) s.getProperties()["lightPanel"];
         const auto ink = lightPanel ? Colour (0xff1a1b1f) : Colour (0xffd9dbe0);
-        const float kr = radius * 0.6f;
+        const bool ring = (bool) s.getProperties()["arc"];
+        const float kr = radius * (ring ? 0.66f : 0.6f);
+        if (ring)
+        {
+            const float ar = radius * 0.92f;
+            Path track; track.addCentredArc (c.x, c.y, ar, ar, 0.0f, startAngle, endAngle, true);
+            g.setColour (ink.withAlpha (0.18f));
+            g.strokePath (track, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+            const bool bipolar = (bool) s.getProperties()["bipolar"];
+            const float from = bipolar ? (startAngle + endAngle) * 0.5f : (bool) s.getProperties()["fromEnd"] ? endAngle : startAngle;
+            Path val; val.addCentredArc (c.x, c.y, ar, ar, 0.0f, jmin (from, angle), jmax (from, angle), true);
+            g.setColour (accentOf (s));
+            g.strokePath (val, PathStrokeType (2.8f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
         g.setFont (spaced (jmax (7.5f, radius * 0.19f), true, 0.0f));
-        for (int i = 0; i <= 10; ++i)
+        for (int i = 0; i <= 10 && ! ring; ++i)
         {
             const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
             const float sn = std::sin (a), cs = std::cos (a);
@@ -1592,8 +1605,7 @@ void PedalUnit::resized()
 
 //==============================================================================
 PedalsPage::PedalsPage (EmberAmpProcessor& p)
-    : proc (p),
-      gatePedal   (p.apvts, "Gate",       juce::Colour (0xff7a8794), "gateOn",   { { "gate", "Threshold" } }),
+    : gatePedal   (p.apvts, "Gate",       juce::Colour (0xff7a8794), "gateOn",   { { "gate", "Threshold" } }),
       compPedal   (p.apvts, "Compressor", juce::Colour (0xff3d8f74), "compOn",   { { "sustain", "Sustain" } }),
       odPedal     (p.apvts, "Overdrive",  juce::Colour (0xff5d9b3a), "odOn",     { { "boost", "Drive" } }),
       dsPedal     (p.apvts, "Distortion", juce::Colour (0xffd9822b), "dsOn",     { { "dsDist", "Dist" }, { "dsTone", "Tone" }, { "dsLevel", "Level" } }),
@@ -2224,9 +2236,9 @@ EqPage::EqPage (EmberAmpProcessor& p) : proc (p)
     const char* topIds[]   = { "eqLowCut", "eqFreq1", "eqFreq2", "eqFreq3", "eqFreq4", "eqHighCut" };
     const char* topNames[] = { "Low Cut", "Low", "Low Mid", "High Mid", "High", "High Cut" };
     for (int i = 0; i < 6; ++i)
-        addAndMakeVisible (topKnobs.add (new Knob (p.apvts, topIds[i], topNames[i], Palette::accent, "clay", Palette::text, 9.5f)));
+        addAndMakeVisible (topKnobs.add (new Knob (p.apvts, topIds[i], topNames[i], Palette::accent, "amp", Palette::text, 9.5f)));
     for (int b = 0; b < 4; ++b)
-        addAndMakeVisible (gainKnobs.add (new Knob (p.apvts, "eqGain" + juce::String (b + 1), "Gain", Palette::accent, "clay", Palette::text, 9.5f)));
+        addAndMakeVisible (gainKnobs.add (new Knob (p.apvts, "eqGain" + juce::String (b + 1), "Gain", Palette::accent, "amp", Palette::text, 9.5f)));
     power.getProperties().set ("vswitch", true);
     power.getProperties().set ("topText", "ON");
     power.getProperties().set ("bottomText", "OFF");
@@ -2240,13 +2252,14 @@ EqPage::EqPage (EmberAmpProcessor& p) : proc (p)
 
 void EqPage::refresh()
 {
-    // the unit takes the colour of the amp you hear: white, ivory, black or blue
+    // the unit wears the faceplate of the amp you hear
     const int a = proc.getSelectedAmp();
     if (a != amp)
     {
         amp = a;
-        const bool light = a <= EmberAmpProcessor::crunch;
-        const auto ink = light ? juce::Colour (0xff2b2d33) : juce::Colour (0xffe3e5ea);
+        const auto th = AmpPage::themeFor (a);
+        const bool light = th.lightPanel;
+        const auto ink = th.text;
         for (auto* ks : { &topKnobs, &gainKnobs })
             for (auto* k : *ks)
             {
@@ -2256,7 +2269,6 @@ void EqPage::refresh()
                 k->getSlider().getProperties().set ("fromEnd", k == topKnobs.getLast());   // high cut: fills in from the top end
                 setAccent (k->getSlider(), EmberAmpEditor::ampAccent (a));
                 k->getSlider().getProperties().set ("lightPanel", light);
-                k->getSlider().getProperties().set ("knobLight", ! light ? juce::var (false) : juce::var (true));
                 k->getSlider().setColour (juce::Slider::textBoxTextColourId, ink);
                 k->getLabel().setColour (juce::Label::textColourId, ink.withAlpha (0.85f));
                 k->getSlider().repaint();
@@ -2287,10 +2299,27 @@ void EqPage::paint (juce::Graphics& g)
     const auto ca = curveArea.toFloat();
     if (g.clipRegionIntersects (curveArea.expanded (4)))
     {
-    g.setColour (Colour (0xff0b0c10).withAlpha (0.8f));
-    g.fillRoundedRectangle (ca, 10.0f);
-    g.setColour (Colours::white.withAlpha (0.08f));
-    g.drawRoundedRectangle (ca.reduced (0.5f), 10.0f, 1.0f);
+    {
+        Path bez; bez.addRoundedRectangle (ca, 8.0f);
+        DropShadow (Colours::black.withAlpha (0.7f), 20, { 0, 8 }).drawForPath (g, bez);
+        g.saveState();
+        g.reduceClipRegion (bez);
+        fillBrushed (g, ca, Colour (0xff2e3035), Colour (0xff141518), 0.02f);
+        g.restoreState();
+        g.setColour (Colours::white.withAlpha (0.14f));
+        g.drawRoundedRectangle (ca.reduced (0.5f), 8.0f, 1.0f);
+        for (auto sp : { ca.getTopLeft().translated (6.0f, 6.0f), ca.getTopRight().translated (-6.0f, 6.0f),
+                         ca.getBottomLeft().translated (6.0f, -6.0f), ca.getBottomRight().translated (-6.0f, -6.0f) })
+        {
+            g.setGradientFill (ColourGradient (Colour (0xffc9ccd1), sp.x - 2.0f, sp.y - 2.0f, Colour (0xff4a4d53), sp.x + 2.0f, sp.y + 2.0f, false));
+            g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre (sp));
+        }
+        const auto scr = ca.reduced (12.0f);
+        g.setColour (Colours::black);
+        g.fillRoundedRectangle (scr.expanded (1.5f), 4.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff101216), scr.getCentreX(), scr.getY(), Colour (0xff060708), scr.getCentreX(), scr.getBottom(), false));
+        g.fillRoundedRectangle (scr, 4.0f);
+    }
     auto xFor = [this] (double hz) { return xForHz (hz); };
     auto yFor = [this] (float db) { return yForDb (db); };
     const double maxHz = topHz();
@@ -2308,7 +2337,7 @@ void EqPage::paint (juce::Graphics& g)
         g.setColour (Colours::white.withAlpha (db == 0.0f ? 0.16f : 0.06f));
         g.drawHorizontalLine ((int) yFor (db), plot.getX(), plot.getRight());
         g.setColour (Palette::muted);
-        g.drawText ((db > 0 ? "+" : "") + String ((int) db), Rectangle<float> (30.0f, 12.0f).withPosition (ca.getX() + 6.0f, yFor (db) - 6.0f), Justification::centredLeft);
+        g.drawText ((db > 0 ? "+" : "") + String ((int) db), Rectangle<float> (30.0f, 12.0f).withPosition (ca.getX() + 18.0f, yFor (db) - 6.0f), Justification::centredLeft);
     }
     Path curve, fill;
     double hzs[241]; float dbs[241];
@@ -2324,8 +2353,13 @@ void EqPage::paint (juce::Graphics& g)
     fill.lineTo (xFor (maxHz), yFor (0.0f));
     fill.closeSubPath();
     const auto curveCol = on ? accent : Palette::muted;
-    g.setColour (curveCol.withAlpha (0.15f));
+    g.setGradientFill (ColourGradient (curveCol.withAlpha (0.22f), 0.0f, plot.getY(), curveCol.withAlpha (0.02f), 0.0f, plot.getBottom(), false));
     g.fillPath (fill);
+    if (on)
+    {
+        g.setColour (curveCol.withAlpha (0.18f));   // soft glow under the line
+        g.strokePath (curve, PathStrokeType (7.0f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
     g.setColour (curveCol.withAlpha (on ? 1.0f : 0.6f));
     g.strokePath (curve, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
     // band handles
@@ -2357,57 +2391,112 @@ void EqPage::paint (juce::Graphics& g)
     {
         g.setColour (Palette::muted);
         g.setFont (spaced (11.0f, true, 0.25f));
-        g.drawText ("EQ OFF", ca.reduced (14.0f, 8.0f), Justification::topRight);
+        g.drawText ("EQ OFF", ca.reduced (24.0f, 16.0f), Justification::topRight);
     }
-
-    }
-
-    // ---- the rack unit: sculpted like the amps, colour follows the live amp
-    const auto u = unit.toFloat();
-    const Colour cols[][3] = { { Colour (0xfff3f4f6), Colour (0xffc9ccd1), Colour (0xffe4e6e9) },    // white
-                               { Colour (0xfff0e9dd), Colour (0xffc9bfad), Colour (0xffe2dacb) },    // ivory
-                               { Colour (0xff3a3c42), Colour (0xff141517), Colour (0xff24262a) },    // black
-                               { Colour (0xff36407a), Colour (0xff141a3a), Colour (0xff232b57) } };  // blue
-    const auto& c = cols[jlimit (0, 3, amp)];
-    const bool light = amp <= EmberAmpProcessor::crunch;
-    // feet + shadow
-    for (float fx : { u.getX() + 60.0f, u.getRight() - 120.0f })
+    // glass: a faint glare across the top of the screen
     {
-        g.setGradientFill (ColourGradient (Colour (0xff3a3d46), fx, u.getBottom(), Colour (0xff111216), fx, u.getBottom() + 16.0f, false));
-        g.fillRoundedRectangle (fx, u.getBottom() - 6.0f, 60.0f, 20.0f, 5.0f);
+        const auto scr = ca.reduced (12.0f);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.045f), scr.getX(), scr.getY(), Colours::transparentWhite, scr.getX(), scr.getCentreY(), false));
+        g.fillRoundedRectangle (scr.withHeight (scr.getHeight() * 0.5f), 4.0f);
     }
+
+    }
+
+    // ---- the rack unit (cached: knob drags repaint over it constantly)
+    const auto area = unit.expanded (30);
+    if (! g.clipRegionIntersects (area)) return;
+    const float scale = Component::getApproximateScaleFactorForComponent (this);
+    if (unitCache.isNull() || unitCacheAmp != amp || unitCacheOn != on)
+    {
+        unitCache = Image (Image::ARGB, roundToInt ((float) area.getWidth() * scale), roundToInt ((float) area.getHeight() * scale), true);
+        Graphics ug (unitCache);
+        ug.addTransform (AffineTransform::translation ((float) -area.getX(), (float) -area.getY()).scaled (scale));
+        drawUnit (ug, on, accent);
+        unitCacheAmp = amp;
+        unitCacheOn = on;
+    }
+    g.drawImage (unitCache, area.toFloat());
+}
+
+void EqPage::drawUnit (juce::Graphics& g, bool on, juce::Colour accent)
+{
+    using namespace juce;
+    const auto th = AmpPage::themeFor (jmax (0, amp));
+    const bool light = th.lightPanel;
+    const auto ink = th.text;
+    auto u = unit.toFloat();
+    Path whole; whole.addRoundedRectangle (u, 4.0f);
+    DropShadow (Colours::black.withAlpha (0.75f), 28, { 0, 12 }).drawForPath (g, whole);
+
+    // rack ears with slotted holes
+    for (auto ear : { u.withWidth (34.0f), u.withLeft (u.getRight() - 34.0f) })
+    {
+        fillBrushed (g, ear, Colour (0xff3c3e44), Colour (0xff17181b), 0.03f);
+        g.setColour (Colours::black.withAlpha (0.6f));
+        g.drawRect (ear, 1.0f);
+        for (float fy : { 0.2f, 0.8f })
+        {
+            const auto slot = Rectangle<float> (16.0f, 8.0f).withCentre ({ ear.getCentreX(), ear.getY() + ear.getHeight() * fy });
+            g.setColour (Colour (0xff050506));
+            g.fillRoundedRectangle (slot, 4.0f);
+            g.setColour (Colours::white.withAlpha (0.12f));
+            g.drawHorizontalLine ((int) slot.getBottom(), slot.getX() + 3.0f, slot.getRight() - 3.0f);
+        }
+    }
+
+    // the faceplate, in the live amp's finish
+    const auto pl = u.reduced (34.0f, 0.0f);
+    fillBrushed (g, pl, th.panelTop, th.panelBottom, light ? 0.045f : 0.02f);
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (light ? 0.10f : 0.03f), pl.getX(), pl.getY(), Colours::black.withAlpha (light ? 0.14f : 0.25f), pl.getX(), pl.getBottom(), false));
+    g.fillRect (pl);
+    g.setColour (Colours::white.withAlpha (light ? 0.7f : 0.1f));
+    g.drawHorizontalLine ((int) pl.getY() + 1, pl.getX(), pl.getRight());
     g.setColour (Colours::black.withAlpha (0.5f));
-    g.fillRoundedRectangle (u.translated (0.0f, 6.0f), 16.0f);
-    g.setGradientFill (ColourGradient (c[0], u.getX(), u.getY(), c[1], u.getX(), u.getBottom(), false));
-    g.fillRoundedRectangle (u, 16.0f);
-    g.setColour (Colours::white.withAlpha (light ? 0.7f : 0.15f));
-    g.drawRoundedRectangle (u.reduced (1.0f), 15.0f, 1.5f);
-    // recessed face
-    const auto f = face.toFloat();
-    g.setColour (Colours::black.withAlpha (light ? 0.2f : 0.55f));
-    g.fillRoundedRectangle (f.expanded (1.5f), 6.0f);
-    g.setGradientFill (ColourGradient (c[2], f.getX(), f.getY(), c[2].darker (0.12f), f.getX(), f.getBottom(), false));
-    g.fillRoundedRectangle (f, 6.0f);
-    // a groove between the two knob rows
-    g.setColour (Colours::black.withAlpha (light ? 0.12f : 0.4f));
-    g.drawHorizontalLine ((int) f.getCentreY() - 6, f.getX() + 110.0f, f.getRight() - 130.0f);
-    g.setColour (Colours::white.withAlpha (light ? 0.7f : 0.06f));
-    g.drawHorizontalLine ((int) f.getCentreY() - 5, f.getX() + 110.0f, f.getRight() - 130.0f);
-    // name + LEDs on the right
-    const auto ink = light ? Colour (0xff2b2d33) : Colour (0xffe3e5ea);
-    g.setColour (ink.withAlpha (0.85f));
-    g.setFont (spaced (14.0f, true, 0.5f));
-    g.drawText ("EMBER", Rectangle<float> (f.getRight() - 120.0f, f.getCentreY() - 22.0f, 100.0f, 20.0f), Justification::centredLeft);
-    g.setColour (ink.withAlpha (0.55f));
-    g.setFont (spaced (9.0f, false, 0.5f));
-    g.drawText ("4-BAND EQ", Rectangle<float> (f.getRight() - 120.0f, f.getCentreY(), 100.0f, 14.0f), Justification::centredLeft);
-    for (int i = 0; i < 3; ++i)
+    g.drawHorizontalLine ((int) pl.getBottom() - 1, pl.getX(), pl.getRight());
+    for (auto sp : { pl.getTopLeft().translated (12.0f, 12.0f), pl.getTopRight().translated (-12.0f, 12.0f),
+                     pl.getBottomLeft().translated (12.0f, -12.0f), pl.getBottomRight().translated (-12.0f, -12.0f) })
     {
-        const auto led = Point<float> (f.getRight() - 112.0f + (float) i * 10.0f, f.getCentreY() + 26.0f);
-        if (on) { g.setColour (accent.withAlpha (0.35f)); g.fillEllipse (Rectangle<float> (10.0f, 10.0f).withCentre (led)); }
-        g.setColour (on ? accent.brighter (0.4f) : ink.withAlpha (0.25f));
-        g.fillEllipse (Rectangle<float> (4.5f, 4.5f).withCentre (led));
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.fillEllipse (Rectangle<float> (8.0f, 8.0f).withCentre (sp.translated (0.0f, 0.8f)));
+        g.setGradientFill (ColourGradient (Colour (0xffe4e6e9), sp.x - 3.0f, sp.y - 3.0f, Colour (0xff6f737a), sp.x + 3.0f, sp.y + 3.0f, false));
+        g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre (sp));
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.drawLine (sp.x - 2.2f, sp.y + 1.0f, sp.x + 2.2f, sp.y - 1.0f, 0.9f);
+        g.drawLine (sp.x - 1.0f, sp.y - 2.2f, sp.x + 1.0f, sp.y + 2.2f, 0.9f);
     }
+
+    // printed section rules: power | bands | name
+    const auto f = face.toFloat();
+    g.setColour (ink.withAlpha (0.25f));
+    for (float x : { f.getX() + 106.0f, f.getRight() - 136.0f })
+        g.drawVerticalLine ((int) x, f.getY() + 12.0f, f.getBottom() - 12.0f);
+    g.setFont (engraved (9.0f, 0.3f));
+    g.setColour (ink.withAlpha (0.75f));
+    g.drawText ("POWER", Rectangle<float> (f.getX(), f.getCentreY() - 52.0f, 106.0f, 12.0f), Justification::centred);
+
+    // engraved name and the pilot lamp
+    const auto nameBox = Rectangle<float> (f.getRight() - 136.0f, f.getY(), 136.0f, f.getHeight());
+    g.setFont (engraved (22.0f, 0.12f));
+    g.setColour (Colours::white.withAlpha (light ? 0.7f : 0.18f));
+    g.drawText ("EMBER", nameBox.withHeight (28.0f).withCentre (nameBox.getCentre().translated (0.0f, -15.0f)).translated (0.0f, 1.0f), Justification::centred);
+    g.setColour (ink.withAlpha (0.9f));
+    g.drawText ("EMBER", nameBox.withHeight (28.0f).withCentre (nameBox.getCentre().translated (0.0f, -15.0f)), Justification::centred);
+    g.setFont (engraved (9.0f, 0.3f));
+    g.setColour (ink.withAlpha (0.7f));
+    g.drawText ("4-BAND EQUALIZER", nameBox.withHeight (12.0f).withCentre (nameBox.getCentre().translated (0.0f, 6.0f)), Justification::centred);
+    const auto lamp = nameBox.getCentre().translated (0.0f, 34.0f);
+    if (on)
+    {
+        g.setGradientFill (ColourGradient (accent.withAlpha (0.55f), lamp.x, lamp.y, accent.withAlpha (0.0f), lamp.x + 22.0f, lamp.y, true));
+        g.fillEllipse (Rectangle<float> (44.0f, 44.0f).withCentre (lamp));
+    }
+    g.setGradientFill (ColourGradient (Colour (0xffeceef0), lamp.x - 10.0f, lamp.y - 10.0f, Colour (0xff4c4f55), lamp.x + 10.0f, lamp.y + 10.0f, false));
+    g.fillEllipse (Rectangle<float> (22.0f, 22.0f).withCentre (lamp));
+    g.setGradientFill (ColourGradient (on ? accent.brighter (0.9f) : accent.darker (1.5f), lamp.x - 2.0f, lamp.y - 3.0f,
+                                       on ? accent.darker (0.4f) : Colour (0xff101012), lamp.x + 7.0f, lamp.y + 7.0f, true));
+    g.fillEllipse (Rectangle<float> (15.0f, 15.0f).withCentre (lamp));
+    g.setColour (Colours::white.withAlpha (on ? 0.8f : 0.3f));
+    g.fillEllipse (Rectangle<float> (4.0f, 3.0f).withCentre (lamp.translated (-2.5f, -3.0f)));
 }
 
 // the graph runs from 20 Hz to the top of what your audio device carries (20 kHz at 44.1 / 48 kHz)
@@ -2503,10 +2592,11 @@ void EqPage::resized()
 {
     auto r = getLocalBounds().reduced (40, 10);
     curveArea = r.removeFromTop (juce::jmin (200, r.getHeight() / 3));
-    plot = curveArea.toFloat().reduced (40.0f, 16.0f);
+    plot = curveArea.toFloat().reduced (48.0f, 26.0f);
     r.removeFromTop (30);
     unit = r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 1040), juce::jmin (r.getHeight() - 24, 300));
-    face = unit.reduced (22, 20);
+    face = unit.reduced (46, 20);
+    unitCache = {};
 
     auto inner = face.reduced (10, 10);
     power.setBounds (inner.removeFromLeft (96).withSizeKeepingCentre (84, 56));

@@ -2146,125 +2146,158 @@ void CabPage::paint (juce::Graphics& g)
 
     g.saveState();
     g.reduceClipRegion (cabView);   // the mic and its cable end at the cabinet's edge
-    // ---- the microphone in perspective: grille pointing into the cone, body coming toward you
+    // ---- the microphone: real proportions, grille pointing into the cone, an XLR cable plugged into its end
     {
-        const float u = r * (0.12f - 0.03f * dist);                    // closer to the cone = bigger
-        const auto d = Point<float> (0.36f, 0.93f);                     // the body comes out toward you and down
+        const float D = r * (0.20f - 0.05f * dist);                  // mic diameter on screen: closer to the cone = bigger
+        const auto d = Point<float> (0.55f, 0.835f);                  // the mic angles out toward you, down and to the right
         const auto nrm = Point<float> (-d.y, d.x);
+        const float ang = std::atan2 (d.y, d.x) + MathConstants<float>::halfPi;
         const auto a_ = [alpha] (Colour c) { return c.withMultipliedAlpha (alpha); };
+        const float grow = 1.08f;                                     // a touch of perspective: the near end is slightly bigger
 
-        // per type: length, head radius, how much is grille, how much the near end grows, body colours, band
-        struct Look { float len, hr, grille, grow; Colour top, bottom, band; bool silver, flatHead; };
-        const Look look = micType == 1 ? Look { 6.5f, 1.15f, 0.45f, 1.45f, Colour (0xff3e4046), Colour (0xff09090b), Colour (0xffc8302a), false, true }   // ribbon
-                        : micType == 2 ? Look { 8.0f, 0.75f, 0.18f, 1.6f,  Colour (0xffeceef1), Colour (0xff6f737b), Colour (0xff2a2b2f), true,  false }  // small condenser
-                        : micType == 3 ? Look { 7.0f, 1.45f, 0.32f, 1.25f, Colour (0xff36383d), Colour (0xff060607), Colour (0xff8f939a), false, true }   // large dynamic
-                        :                Look { 7.0f, 1.0f,  0.28f, 1.55f, Colour (0xff5c5f66), Colour (0xff111215), Colour (0xffb9bdc3), false, false }; // dynamic
-        const float L = look.len * u;
-        auto centreAt = [&] (float t) { return mp + d * (L * t); };
-        auto radiusAt = [&] (float t) { return u * look.hr * (1.0f + (look.grow - 1.0f) * t); };
-        auto section = [&] (float t0, float t1)
+        struct Seg { float len, d0, d1; Colour top, bottom; int kind; };   // kind: 0 metal, 1 grille, 2 band, 3 slots
+        std::vector<Seg> segs;
+        // lengths and diameters in mic diameters (D); real proportions of each type
+        switch (micType)
         {
-            Path p;
-            p.startNewSubPath (centreAt (t0) + nrm * radiusAt (t0));
-            p.lineTo (centreAt (t1) + nrm * radiusAt (t1));
-            p.lineTo (centreAt (t1) - nrm * radiusAt (t1));
-            p.lineTo (centreAt (t0) - nrm * radiusAt (t0));
-            p.closeSubPath();
-            return p;
-        };
-        auto ring = [&] (float t, float squash)   // a cross-section, seen at an angle
+            case 1:   // ribbon (flat-sided): big grille window, then a short body
+                segs = { { 2.2f, 1.15f, 1.15f, Colour (0xff2e3035), Colour (0xff060607), 1 },
+                         { 0.12f, 1.15f, 1.15f, Colour (0xffc8302a), Colour (0xff6a1410), 2 },
+                         { 1.9f, 1.15f, 1.0f,  Colour (0xff3a3c42), Colour (0xff09090b), 0 } };
+                break;
+            case 2:   // small-diaphragm condenser: a slim pencil
+                segs = { { 0.9f, 0.68f, 0.68f, Colour (0xff1a1b1e), Colour (0xff060607), 1 },
+                         { 0.1f, 0.7f, 0.7f,   Colour (0xff2a2b2f), Colour (0xff111214), 2 },
+                         { 4.9f, 0.7f, 0.7f,   Colour (0xffeceef1), Colour (0xff6f737b), 0 } };
+                break;
+            case 3:   // large dynamic: a long slotted head, then a slimmer body
+                segs = { { 2.1f, 1.3f, 1.3f,   Colour (0xff2c2e33), Colour (0xff050506), 3 },
+                         { 0.12f, 1.0f, 1.0f,  Colour (0xff9fa3aa), Colour (0xff4a4d53), 2 },
+                         { 2.9f, 0.95f, 0.8f,  Colour (0xff36383d), Colour (0xff09090a), 0 } };
+                break;
+            default:  // dynamic (the classic): grille, a narrow collar, a long tapered body
+                segs = { { 1.35f, 1.0f, 1.0f,  Colour (0xff1a1b1e), Colour (0xff060607), 1 },
+                         { 0.12f, 0.96f, 0.96f, Colour (0xffd5d8dc), Colour (0xff5a5e65), 2 },
+                         { 3.5f, 0.96f, 0.72f, Colour (0xff5c5f66), Colour (0xff111215), 0 } };
+                break;
+        }
+        // the XLR cable plugged into the end: a silver latch collar, a black barrel, a rubber boot
+        const float endD = segs.back().d1;
+        segs.push_back ({ 0.14f, endD * 0.92f, endD * 0.92f, Colour (0xffd9dce0), Colour (0xff50545a), 2 });
+        segs.push_back ({ 1.2f, endD * 0.8f, endD * 0.74f, Colour (0xff2a2b2f), Colour (0xff050506), 0 });
+        segs.push_back ({ 0.6f, endD * 0.62f, 0.3f, Colour (0xff1b1c1f), Colour (0xff050506), 0 });
+
+        float total = 0.0f;
+        for (auto& s : segs) total += s.len;
+        auto persp = [&] (float x) { return 1.0f + (grow - 1.0f) * x / total; };
+        auto at = [&] (float x) { return mp + d * (x * D); };          // x in mic diameters from the grille tip
+        auto rad = [&] (float x, float dia) { return 0.5f * dia * D * persp (x); };
+        auto ring = [&] (float x, float dia, float squash)
         {
-            const float rr = radiusAt (t);
+            const float rr = rad (x, dia);
             Path p; p.addEllipse (-rr, -rr * squash, rr * 2.0f, rr * 2.0f * squash);
-            p.applyTransform (AffineTransform::rotation (std::atan2 (d.y, d.x) + MathConstants<float>::halfPi).translated (centreAt (t)));
+            p.applyTransform (AffineTransform::rotation (ang).translated (at (x)));
             return p;
         };
-        auto shade = [&] (const Path& p, float t, Colour top, Colour bottom)
-        {
-            const auto lit = centreAt (t) + nrm * radiusAt (t), dark = centreAt (t) - nrm * radiusAt (t);
-            ColourGradient cg (top.brighter (0.3f), lit.x, lit.y, bottom, dark.x, dark.y, false);
-            cg.addColour (0.3, top);
-            g.setGradientFill (cg);
-            g.fillPath (p);
-        };
 
-        // shadow where the head nears the cone
+        // shadow on the cone under the head
         {
             const float off = 3.0f + 10.0f * dist;
             g.setGradientFill (ColourGradient (Colours::black.withAlpha ((0.55f - 0.2f * dist) * alpha), mp.x + off, mp.y + off,
-                                               Colours::transparentBlack, mp.x + off + u * 2.5f, mp.y + off, true));
-            g.fillEllipse (Rectangle<float> (u * 5.0f, u * 5.0f).withCentre (mp.translated (off, off)));
+                                               Colours::transparentBlack, mp.x + off + D * 1.4f, mp.y + off, true));
+            g.fillEllipse (Rectangle<float> (D * 2.8f, D * 2.8f).withCentre (mp.translated (off, off)));
         }
 
-        // cable from the near end, falling away toward you
+        // the cable out of the boot, drooping down and out of the cab
         {
-            const auto cEnd = centreAt (1.0f);
+            const auto cEnd = at (total - 0.05f);
             Path cable;
             cable.startNewSubPath (cEnd);
-            cable.cubicTo (cEnd + d * (u * 3.0f), cEnd + Point<float> (u * 2.0f, u * 10.0f), cEnd + Point<float> (u * 1.0f, u * 40.0f));
+            cable.cubicTo (cEnd + d * (D * 1.5f), cEnd + Point<float> (D * 1.4f, D * 4.0f), cEnd + Point<float> (D * 0.8f, D * 20.0f));
             g.setColour (a_ (Colour (0xff0e0e10)));
-            g.strokePath (cable, PathStrokeType (radiusAt (1.0f) * 0.75f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.strokePath (cable, PathStrokeType (D * 0.3f, PathStrokeType::curved, PathStrokeType::rounded));
             g.setColour (Colours::white.withAlpha (0.12f * alpha));
-            g.strokePath (cable, PathStrokeType (u * 0.15f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (-u * 0.2f, 0.0f));
+            g.strokePath (cable, PathStrokeType (D * 0.06f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (-D * 0.08f, 0.0f));
         }
 
-        // grille end (tip toward the cone): rounded or flat
+        // rounded grille tip (pointing away, into the cone)
         {
-            Path tip = ring (0.0f, look.flatHead ? 0.45f : 0.8f);
-            tip.addPath (section (0.0f, look.grille));
-            g.setColour (a_ (Colour (0xff111214)));
-            g.fillPath (tip);
-            g.saveState();
-            g.reduceClipRegion (tip);
-            g.setColour (Colours::white.withAlpha (0.3f * alpha));
-            const auto b = tip.getBounds();
-            const float step = jmax (1.8f, u * 0.3f);
-            for (float t = -b.getHeight(); t < b.getWidth() + b.getHeight(); t += step)
+            const auto& s0 = segs.front();
+            g.setColour (a_ (s0.kind == 1 ? Colour (0xff141517) : s0.bottom));
+            g.fillPath (ring (0.0f, s0.d0, s0.kind == 3 ? 0.35f : 0.55f));
+        }
+
+        float x = 0.0f;
+        for (auto& s : segs)
+        {
+            const float x0 = x, x1 = x + s.len;
+            Path p;
+            p.startNewSubPath (at (x0) + nrm * rad (x0, s.d0));
+            p.lineTo (at (x1) + nrm * rad (x1, s.d1));
+            p.lineTo (at (x1) - nrm * rad (x1, s.d1));
+            p.lineTo (at (x0) - nrm * rad (x0, s.d0));
+            p.closeSubPath();
+            p.addPath (ring (x1, s.d1, 0.32f));                      // the rounded far edge of this section
+            const auto mid = at ((x0 + x1) * 0.5f);
+            const float mr = rad ((x0 + x1) * 0.5f, (s.d0 + s.d1) * 0.5f);
+            const auto lit = mid + nrm * mr, dark = mid - nrm * mr;
+            ColourGradient cg (a_ (s.top.brighter (0.3f)), lit.x, lit.y, a_ (s.bottom), dark.x, dark.y, false);
+            cg.addColour (0.28, a_ (s.top));
+            g.setGradientFill (cg);
+            g.fillPath (p);
+
+            if (s.kind == 1 || s.kind == 3)
             {
-                g.drawLine (b.getX() + t, b.getY(), b.getX() + t - b.getHeight(), b.getBottom(), 0.6f);
-                g.drawLine (b.getX() + t - b.getHeight(), b.getY(), b.getX() + t, b.getBottom(), 0.6f);
+                g.saveState();
+                g.reduceClipRegion (p);
+                if (s.kind == 1)   // woven mesh
+                {
+                    g.setColour (Colours::white.withAlpha (0.26f * alpha));
+                    const auto b = p.getBounds();
+                    const float step = jmax (1.8f, D * 0.11f);
+                    for (float t = -b.getHeight(); t < b.getWidth() + b.getHeight(); t += step)
+                    {
+                        g.drawLine (b.getX() + t, b.getY(), b.getX() + t - b.getHeight(), b.getBottom(), 0.6f);
+                        g.drawLine (b.getX() + t - b.getHeight(), b.getY(), b.getX() + t, b.getBottom(), 0.6f);
+                    }
+                }
+                else               // vent slots running along the head
+                {
+                    g.setColour (Colours::black.withAlpha (0.75f * alpha));
+                    for (int k = 0; k < 7; ++k)
+                    {
+                        const float xs = x0 + s.len * (0.12f + 0.11f * (float) k);
+                        Path slot;
+                        slot.startNewSubPath (at (xs) + nrm * rad (xs, s.d0) * 0.75f);
+                        slot.lineTo (at (xs) - nrm * rad (xs, s.d0) * 0.75f);
+                        g.strokePath (slot, PathStrokeType (jmax (1.0f, D * 0.07f), PathStrokeType::curved, PathStrokeType::rounded));
+                    }
+                }
+                g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.3f * alpha), lit.x, lit.y, Colours::transparentWhite, mid.x, mid.y, false));
+                g.fillPath (p);
+                g.restoreState();
             }
-            const auto lit = centreAt (0.1f) + nrm * radiusAt (0.1f);
-            g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.35f * alpha), lit.x, lit.y, Colours::transparentWhite, centreAt (0.1f).x, centreAt (0.1f).y, false));
-            g.fillPath (tip);
-            g.restoreState();
-        }
-
-        // body, a trim band, the silver collar at the near end
-        shade (section (look.grille, 0.88f), 0.5f, a_ (look.top), a_ (look.bottom));
-        g.setColour (Colours::white.withAlpha ((look.silver ? 0.65f : 0.25f) * alpha));   // specular along the lit side
-        {
-            Path spec;
-            spec.startNewSubPath (centreAt (look.grille + 0.04f) + nrm * (radiusAt (look.grille) * 0.55f));
-            spec.lineTo (centreAt (0.86f) + nrm * (radiusAt (0.86f) * 0.55f));
-            g.strokePath (spec, PathStrokeType (jmax (1.0f, u * 0.16f), PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        shade (section (0.55f, 0.6f), 0.57f, a_ (look.band), a_ (look.band.darker (0.8f)));
-        g.setColour (Colours::black.withAlpha (0.5f * alpha));
-        g.strokePath (ring (look.grille, 0.3f), PathStrokeType (1.0f));
-        shade (section (0.88f, 1.0f), 0.94f, a_ (Colour (0xffe6e8eb)), a_ (Colour (0xff595d64)));
-
-        // the near end face: XLR socket with three pins
-        {
-            const auto e = ring (1.0f, 0.75f);
-            const auto ec = centreAt (1.0f);
-            g.setGradientFill (ColourGradient (a_ (Colour (0xffd5d8dc)), ec.x - radiusAt (1.0f), ec.y - radiusAt (1.0f), a_ (Colour (0xff4d5157)), ec.x + radiusAt (1.0f), ec.y + radiusAt (1.0f), false));
-            g.fillPath (e);
-            const float ir = radiusAt (1.0f) * 0.62f;
-            g.setColour (a_ (Colour (0xff141518)));
-            g.fillEllipse (Rectangle<float> (ir * 2.0f, ir * 2.0f * 0.75f).withCentre (ec));
-            g.setColour (a_ (Colour (0xffd9b75a)));
-            for (auto o : { Point<float> (-0.35f, -0.15f), Point<float> (0.35f, -0.15f), Point<float> (0.0f, 0.3f) })
-                g.fillEllipse (Rectangle<float> (ir * 0.28f, ir * 0.28f).withCentre (ec + o * ir));
+            // a fine seam where sections meet, and a specular streak on the lit side
+            g.setColour (Colours::black.withAlpha (0.45f * alpha));
+            g.strokePath (ring (x0, s.d0, 0.32f), PathStrokeType (0.8f));
+            if (s.kind == 0 && s.len > 0.5f)
+            {
+                Path spec;
+                spec.startNewSubPath (at (x0 + 0.1f) + nrm * (rad (x0, s.d0) * 0.5f));
+                spec.lineTo (at (x1 - 0.1f) + nrm * (rad (x1, s.d1) * 0.5f));
+                const bool silver = s.top.getBrightness() > 0.7f;
+                g.setColour (Colours::white.withAlpha ((silver ? 0.6f : 0.22f) * alpha));
+                g.strokePath (spec, PathStrokeType (jmax (0.9f, D * 0.06f), PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            x = x1;
         }
 
         if (dragging)
         {
             g.setColour (accent.withAlpha (0.9f * alpha));
-            g.drawEllipse (Rectangle<float> (u * 3.6f, u * 3.6f).withCentre (mp), 1.5f);
+            g.drawEllipse (Rectangle<float> (D * 1.8f, D * 1.8f).withCentre (mp), 1.5f);
         }
     }
-
     g.restoreState();
 
     // readout under the cab

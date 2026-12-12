@@ -2349,8 +2349,9 @@ void CabPage::paint (juce::Graphics& g)
         const float angle = m == 1 ? micAngle2 : micAngle;
         drawMic (c + Point<float> (std::cos (angle), std::sin (angle)) * (pos * r * 0.95f), dist, roundToInt (m == 1 ? shownMic2 : shownMic), dragging && activeMic == m);
     };
-    if (mic2Shown()) drawn (1);
-    drawn (0);
+    // cables hang down, so the lower mic is in front: draw the higher one first
+    if (mic2Shown() && micPointOf (1).y < micPointOf (0).y) { drawn (1); drawn (0); }
+    else { drawn (0); if (mic2Shown()) drawn (1); }
     g.restoreState();
 
     if (shownIR || ! shownOn)

@@ -8,6 +8,12 @@
 
 No account or sign-in needed. Just download and install.
 
+## New in 1.4.18
+- **A new look, built like real gear.** Every amp is now a black tolex head with a metal mesh grille, glowing valves behind it and a brushed faceplate: silver on Clean, gold on Crunch, black on Distortion, champagne on Solo. The knobs have a printed 0-10 scale.
+- **Pedals look like real stompboxes.** Painted metal boxes on a pedalboard, joined by patch cables, with big silver knobs, a red LED and a footswitch that responds the moment you click it.
+- **The EQ is now rack hardware.** The curve shows on a glass screen in a metal frame, and the EQ unit wears the faceplate of the amp you're playing, with a lever power switch and a pilot lamp.
+- **Everything works as before.** Your presets, settings and every control are unchanged.
+
 ## New in 1.4.17
 - **ASIO on Windows.** If your audio interface has its own ASIO driver (Focusrite, Audient, MOTU, Steinberg and the like), Ember Amp switches to it on launch and picks a small buffer, for around 5 ms of delay. Switch modes in Audio Settings any time and Ember Amp keeps your choice.
 

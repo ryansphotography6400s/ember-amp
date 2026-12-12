@@ -1181,7 +1181,7 @@ void AmpPage::refresh()
                                + EmberAmpProcessor::micNames()[juce::roundToInt (raw ("mic"))].toUpperCase() + "   /   "
                                + proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micPos"))->getCurrentValueAsText().toUpperCase() + "   /   "
                                + proc.apvts.getParameter (EmberAmpProcessor::ampParamID (amp, "micDist"))->getCurrentValueAsText().toUpperCase()
-                               + (raw ("mic2On") > 0.5f && EmberAmpProcessor::speakersInCab (juce::roundToInt (raw ("cabModel"))) == 4
+                               + (raw ("mic2On") > 0.5f
                                       ? "   +   " + EmberAmpProcessor::micNames()[juce::roundToInt (raw ("mic2"))].toUpperCase() : juce::String())
                                + (raw ("roomLevel") > -59.9f ? juce::String ("   +   ROOM") : juce::String());
         if (cabSummary.getText() != text)
@@ -1814,14 +1814,9 @@ CabPage::CabPage (EmberAmpEditor& e, EmberAmpProcessor& p) : ed (e), proc (p)
     setupPicker (micBox, micPrev, micNext, EmberAmpProcessor::micNames(), "mic");
     setupPicker (cabBox, cabPrev, cabNext, EmberAmpProcessor::cabNames(), "cabModel");
     setupPicker (mic2Box, mic2Prev, mic2Next, EmberAmpProcessor::micNames(), "mic2");
-    mic2OnButton.setTooltip ("A second mic on another speaker of the 4x12, blended with mic 1");
+    mic2OnButton.setTooltip ("One mic or two: a second mic on another speaker, blended with mic 1");
     phase2Button.setTooltip ("Flip mic 2's polarity: changes how the two mics combine");
     for (auto* b : { &mic2OnButton, &phase2Button }) addAndMakeVisible (b);
-    mic2Note.setText ("4x12 cabs only", juce::dontSendNotification);
-    mic2Note.setFont (juce::FontOptions (12.0f));
-    mic2Note.setColour (juce::Label::textColourId, Palette::muted);
-    mic2Note.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (mic2Note);
 
     irLabel.setFont (spaced (12.0f, false, 0.05f));
     irLabel.setJustificationType (juce::Justification::centred);
@@ -1935,15 +1930,9 @@ void CabPage::refresh()
     posKnob->setEnabled (! ir);
     distKnob->setEnabled (! ir);
     roomKnob->setEnabled (! ir);
-    // mic 2 lives on 4x12 cabs only: elsewhere its column greys out
-    const bool four = EmberAmpProcessor::speakersInCab (juce::roundToInt (value ("cabModel"))) == 4;
     for (auto* c : { (juce::Component*) &mic2OnButton, (juce::Component*) &mic2Box, (juce::Component*) &mic2Prev, (juce::Component*) &mic2Next,
                      (juce::Component*) pos2Knob.get(), (juce::Component*) dist2Knob.get(), (juce::Component*) level2Knob.get(), (juce::Component*) &phase2Button })
-    {
-        c->setEnabled (! ir && four);
-        c->setAlpha (four ? 1.0f : 0.35f);   // greyed out, so it reads as not available on this cab
-    }
-    mic2Note.setVisible (! four);
+        c->setEnabled (! ir);
     if (mic2Box.getSelectedItemIndex() != juce::roundToInt (value ("mic2"))) mic2Box.setSelectedItemIndex (juce::roundToInt (value ("mic2")), juce::dontSendNotification);
 
     const float cab = value ("cabModel"), mic = value ("mic"), pos = value ("micPos"), dist = value ("micDist"), spk = value ("micSpeaker");
@@ -1979,7 +1968,7 @@ int CabPage::mikedSpeaker() const
 
 bool CabPage::mic2Shown() const
 {
-    return speakerCount() == 4 && shownMic2On;
+    return shownMic2On;
 }
 
 juce::String CabPage::idFor (const char* base) const
@@ -1988,13 +1977,10 @@ juce::String CabPage::idFor (const char* base) const
     return activeMic == 1 ? "mic2" + b.substring (3) : b;
 }
 
-// speakers: 1x12 = one in the middle; 2x12 = left, right; 4x12 = top-left, top-right, bottom-left, bottom-right
+// speakers (every cab is a 4x12): top-left, top-right, bottom-left, bottom-right
 juce::Point<float> CabPage::speakerCentreAt (int i) const
 {
     const auto v = cabView.toFloat().reduced (40.0f, 36.0f);
-    const int n = speakerCount();
-    if (n == 1) return v.getCentre();
-    if (n == 2) return { v.getX() + v.getWidth() * (i == 0 ? 0.27f : 0.73f), v.getCentreY() };
     return { v.getX() + v.getWidth() * (i % 2 == 0 ? 0.27f : 0.73f), v.getY() + v.getHeight() * (i < 2 ? 0.27f : 0.73f) };
 }
 
@@ -2006,9 +1992,6 @@ juce::Point<float> CabPage::speakerCentre() const
 float CabPage::speakerRadius() const
 {
     const auto v = cabView.toFloat().reduced (40.0f, 36.0f);
-    const int n = speakerCount();
-    if (n == 1) return juce::jmin (v.getWidth(), v.getHeight()) * 0.40f;
-    if (n == 2) return juce::jmin (v.getWidth() * 0.22f, v.getHeight() * 0.40f);
     return juce::jmin (v.getWidth() * 0.21f, v.getHeight() * 0.22f);
 }
 
@@ -2422,7 +2405,6 @@ void CabPage::resized()
     auto lvl = R.removeFromTop (110);
     if (level2Knob != nullptr) level2Knob->setBounds (lvl.removeFromLeft (lvl.getWidth() / 2).reduced (4, 0));
     phase2Button.setBounds (lvl.withSizeKeepingCentre (lvl.getWidth(), 26));
-    mic2Note.setBounds (R.removeFromTop (22));
 
     // under the cabinet: which cab, the room mic, or your own impulse response
     auto st = strip;

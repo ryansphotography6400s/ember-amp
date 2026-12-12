@@ -48,11 +48,11 @@ namespace
 
     // every cab can go on every amp (EmberAmpProcessor::cabNames() is in this order)
     constexpr CabVoicing cabs[] = {
-        // open-back 1x12: small and airy, light lows, bright and quick
+        // open-back 4x12, airy (was the 1x12): light lows, bright and quick
         { 90.0f, 0.70f,  135.0f, 0.9f, 1.0f,  450.0f, 0.9f, -1.0f,  1800.0f, 1.2f, -1.0f,  3500.0f, 1.0f, 3.5f,  7000.0f, 0.8f, 9000.0f, 0.7f },
-        // open-back 2x12: less thump, wide and sparkly
+        // open-back 4x12, wide (was the open 2x12): less thump, wide and sparkly
         { 60.0f, 0.70f,  110.0f, 0.9f, 2.0f,  400.0f, 0.9f, -1.5f,  1600.0f, 1.2f, -1.5f,  3200.0f, 1.0f, 3.0f,  6500.0f, 0.8f, 8500.0f, 0.7f },
-        // closed-back 2x12: tighter and punchier than the open 2x12, still compact
+        // closed 4x12, tight (was the closed 2x12): tighter and punchier than the open ones
         { 70.0f, 0.80f,  115.0f, 1.0f, 3.5f,  450.0f, 0.9f, -2.0f,  1500.0f, 1.3f, -1.5f,  2800.0f, 1.1f, 3.5f,  5800.0f, 0.85f, 7500.0f, 0.7f },
         // closed-back 4x12 with vintage 25 W speakers: thump, slight low-mid dip, forward bark
         { 72.0f, 0.85f,  105.0f, 1.1f, 5.0f,  520.0f, 0.9f, -2.5f,  1300.0f, 1.4f, -2.5f,  2500.0f, 1.3f, 4.5f,  5000.0f, 0.9f, 6800.0f, 0.7f },
@@ -111,15 +111,15 @@ namespace
     // Every preset has its own cab and mic setup (cab model, mic type, position 0 = cap .. 1 = edge, distance 0..1 = 0..30 cm)
     struct CabSetup { int cab, mic; float pos, dist; };
     constexpr CabSetup presetCab[] = {
-        { 1, 0, 0.35f, 0.15f },   // Normal Clean: 2x12 Open, Dynamic, 35% out, 4 cm
-        { 0, 2, 0.20f, 0.30f },   // Glass Clean: 1x12 Open, Condenser, 20% out, 9 cm
-        { 1, 2, 0.55f, 0.70f },   // Ambient Swell: 2x12 Open, Condenser, 55% out, 21 cm
-        { 2, 1, 0.60f, 0.25f },   // Warm Jazz: 2x12 Closed, Ribbon, 60% out, 8 cm
-        { 0, 3, 0.40f, 0.20f },   // Chorus Clean: 1x12 Open, Large Dyn, 40% out, 6 cm
+        { 1, 0, 0.35f, 0.15f },   // Normal Clean: 4x12 Open Wide, Dynamic, 35% out, 4 cm
+        { 0, 2, 0.20f, 0.30f },   // Glass Clean: 4x12 Open Airy, Condenser, 20% out, 9 cm
+        { 1, 2, 0.55f, 0.70f },   // Ambient Swell: 4x12 Open Wide, Condenser, 55% out, 21 cm
+        { 2, 1, 0.60f, 0.25f },   // Warm Jazz: 4x12 Closed Tight, Ribbon, 60% out, 8 cm
+        { 0, 3, 0.40f, 0.20f },   // Chorus Clean: 4x12 Open Airy, Large Dyn, 40% out, 6 cm
         { 3, 0, 0.35f, 0.15f },   // Classic Crunch: 4x12 V25, Dynamic, 35% out, 4 cm
-        { 2, 1, 0.45f, 0.35f },   // Blues Breaker: 2x12 Closed, Ribbon, 45% out, 10 cm
+        { 2, 1, 0.45f, 0.35f },   // Blues Breaker: 4x12 Closed Tight, Ribbon, 45% out, 10 cm
         { 3, 3, 0.25f, 0.10f },   // British Roar: 4x12 V25, Large Dyn, 25% out, 3 cm
-        { 1, 0, 0.55f, 0.30f },   // Edge of Breakup: 2x12 Open, Dynamic, 55% out, 9 cm
+        { 1, 0, 0.55f, 0.30f },   // Edge of Breakup: 4x12 Open Wide, Dynamic, 55% out, 9 cm
         { 3, 0, 0.20f, 0.05f },   // Rock Rhythm: 4x12 V25, Dynamic, 20% out, 2 cm
         { 4, 0, 0.35f, 0.15f },   // Prog Metal Rhythm: 4x12 M60, Dynamic, 35% out, 4 cm
         { 4, 2, 0.15f, 0.05f },   // Djent Tight: 4x12 M60, Condenser, 15% out, 2 cm
@@ -129,7 +129,7 @@ namespace
         { 5, 0, 0.35f, 0.15f },   // Singing Lead: 4x12 Smooth, Dynamic, 35% out, 4 cm
         { 5, 2, 0.25f, 0.20f },   // Shred: 4x12 Smooth, Condenser, 25% out, 6 cm
         { 5, 1, 0.45f, 0.25f },   // Liquid Legato: 4x12 Smooth, Ribbon, 45% out, 8 cm
-        { 2, 3, 0.35f, 0.30f },   // Harmony Fifth: 2x12 Closed, Large Dyn, 35% out, 9 cm
+        { 2, 3, 0.35f, 0.30f },   // Harmony Fifth: 4x12 Closed Tight, Large Dyn, 35% out, 9 cm
         { 4, 3, 0.20f, 0.15f },   // Texas Scoop Lead: 4x12 M60, Large Dyn, 20% out, 4 cm
     };
     static_assert (std::size (presetCab) == std::size (factory));
@@ -154,7 +154,7 @@ juce::String EmberAmpProcessor::ampTagline (int amp)
 
 juce::StringArray EmberAmpProcessor::cabNames()
 {
-    return { "1x12 Open-Back", "2x12 Open-Back", "2x12 Closed-Back", "4x12 Vintage 25W", "4x12 Modern 60W", "4x12 Smooth Lead" };
+    return { "4x12 Open-Back Airy", "4x12 Open-Back Wide", "4x12 Closed Tight", "4x12 Vintage 25W", "4x12 Modern 60W", "4x12 Smooth Lead" };
 }
 
 juce::StringArray EmberAmpProcessor::micNames()
@@ -547,7 +547,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout EmberAmpProcessor::createLay
                          AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 30.0f)) + " cm"; })
                                                         .withValueFromStringFunction ([] (const String& t) { return t.retainCharacters ("0123456789.").getFloatValue() / 30.0f; })));
         p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ampParamID (a, "micSpeaker"), 1 }, n + "Miked Speaker", 1, 4, 1));
-        // a second close mic (4x12 cabs only) and a room mic (added in 1.4.20: version-2 IDs keep the host order stable)
+        // a second close mic and a room mic (added in 1.4.20: version-2 IDs keep the host order stable)
         p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { ampParamID (a, "mic2On"), 2 }, n + "Mic 2 On", false));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ampParamID (a, "mic2"), 2 }, n + "Mic 2", micNames(), 2));
         p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ampParamID (a, "mic2Pos"), 2 }, n + "Mic 2 Position", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f,
@@ -1379,9 +1379,8 @@ void EmberAmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             auto reflTap = [] (const MicFilters& m) { const int mask = (int) m.refl.size() - 1; return juce::jlimit (1, mask - 1, juce::roundToInt (m.reflDelay)); };
             const int rd1 = reflTap (mic1), rd2 = reflTap (mic2);
 
-            // mic 2: 4x12 cabs only; it blends with mic 1 at equal loudness (level = how much of it)
-            const bool fourByTwelve = speakersInCab (juce::roundToInt (k.cabModel->load())) == 4;
-            const float g2 = (k.mic2On->load() > 0.5f && fourByTwelve) ? dB (k.mic2Level->load()) : 0.0f;
+            // mic 2: blends with mic 1 at equal loudness (level = how much of it)
+            const float g2 = k.mic2On->load() > 0.5f ? dB (k.mic2Level->load()) : 0.0f;
             if (g2 > 0.0f && mic2Gain.getCurrentValue() <= 0.0f && ! mic2Gain.isSmoothing())
             {
                 mic2.reset();                                                    // starting from silence: no stale filter state

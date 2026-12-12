@@ -206,10 +206,10 @@ private:
 
     juce::Rectangle<int> cabView, leftCol, rightCol, strip;
 
-    // two mics: 0 = mic 1, 1 = mic 2 (4x12 cabs only). The mouse moves whichever was grabbed last.
+    // one mic or two: 0 = mic 1, 1 = mic 2. The mouse moves whichever was grabbed last.
     int activeMic = 0;
     juce::String idFor (const char* base) const;          // "micPos" -> "mic2Pos" while mic 2 is the active one
-    bool mic2Shown() const;                                // a 4x12 cab with mic 2 switched on
+    bool mic2Shown() const;                                // mic 2 switched on
     int mikedSpeakerOf (int mic) const;
     juce::Point<float> micPointOf (int mic) const;
     float micAngle2 = 0.6f, anim2Pos = -1.0f, anim2Dist = -1.0f;
@@ -221,7 +221,7 @@ private:
     std::unique_ptr<Knob> pos2Knob, dist2Knob, level2Knob, roomKnob;
     juce::ToggleButton mic2OnButton { "MIC 2" }, phase2Button { "PHASE" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> mic2OnAtt, phase2Att;
-    juce::Label mic2Note;
+
     void drawCab (juce::Graphics&, float alpha, juce::Colour accent);
     juce::Image cabCache;              // panel, cabinet and speakers; the mic animates on top
     juce::String cabCacheKey;

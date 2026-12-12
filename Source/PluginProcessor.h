@@ -115,7 +115,7 @@ public:
     static juce::StringArray cabNames();                // every cab, selectable on every amp
     static juce::StringArray micNames();
     static int defaultCab (int amp);
-    static int speakersInCab (int cab)  { return cab == 0 ? 1 : cab <= 2 ? 2 : 4; }
+    static int speakersInCab (int)      { return 4; }   // every cab is a 4x12 (each keeps its own voicing)
     static juce::String ampParamID (int amp, const char* knob)  { return "a" + juce::String (amp) + "_" + knob; }
 
     EmberAmpProcessor();
@@ -193,7 +193,7 @@ private:
                       std::atomic<float>* drive;     // drive: Crunch, Distortion, Solo (nullptr on Clean)
                       std::atomic<float>* cabModel; std::atomic<float>* mic; std::atomic<float>* micPos; std::atomic<float>* micDist;
                       std::atomic<float>* micSpeaker;
-                      // second close mic (4x12 cabs only) and the room mic
+                      // second close mic and the room mic
                       std::atomic<float>* mic2On; std::atomic<float>* mic2; std::atomic<float>* mic2Pos; std::atomic<float>* mic2Dist;
                       std::atomic<float>* mic2Speaker; std::atomic<float>* mic2Level; std::atomic<float>* mic2Phase;
                       std::atomic<float>* roomLevel; };
@@ -272,7 +272,7 @@ private:
     };
     MicFilters mic1, mic2;
     void updateMic (MicFilters&, float cabV, float micV, float posV, float distV, float spkRaw, bool cabChanged, bool force);
-    // mic 2 (4x12 cabs only) and the room mic: both fade in / out, and cost nothing while off
+    // mic 2 and the room mic: both fade in / out, and cost nothing while off
     juce::SmoothedValue<float> mic2Gain, roomGain;
     std::vector<float> mic2Align = std::vector<float> (512, 0.0f);   // mic 2 further back hears the speaker a little later
     int mic2AlignPos = 0;

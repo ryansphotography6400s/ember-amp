@@ -8,6 +8,12 @@
 
 No account or sign-in needed. Just download and install.
 
+## New in 1.4.20
+- **One mic or two on every cab.** Every cab is now a 4x12 (the smaller ones keep their exact sound as 4x12 Open-Back Airy, Open-Back Wide and Closed Tight). Switch on Mic 2 to put a second mic on any speaker, with its own mic type, position, distance, level and phase flip.
+- **Room mic.** A Room knob under the cab adds the sound of the room around it, on every cab.
+- **A new Cab page.** Mic 1 on the left, Mic 2 on the right, the cab in the middle with realistic mics you can grab and drag across the speakers.
+- **Your presets sound exactly the same.** Mic 2 and the room start off.
+
 ## New in 1.4.19
 - **A new look, built like real gear.** Every amp is now a black tolex head with a metal mesh grille, glowing valves behind it and a brushed faceplate: silver on Clean, gold on Crunch, black on Distortion, champagne on Solo. The knobs have a printed 0-10 scale.
 - **Pedals look like real stompboxes.** Painted metal boxes on a pedalboard, joined by patch cables, with big silver knobs, a red LED and a footswitch that responds the moment you click it.

@@ -476,7 +476,10 @@ EmberAmpProcessor::EmberAmpProcessor()
                      raw (ampParamID (a, "cab")), raw (ampParamID (a, "sustain")),
                      a != clean ? raw (ampParamID (a, "drive")) : nullptr,
                      raw (ampParamID (a, "cabModel")), raw (ampParamID (a, "mic")), raw (ampParamID (a, "micPos")), raw (ampParamID (a, "micDist")),
-                     raw (ampParamID (a, "micSpeaker")) };
+                     raw (ampParamID (a, "micSpeaker")),
+                     raw (ampParamID (a, "mic2On")), raw (ampParamID (a, "mic2")), raw (ampParamID (a, "mic2Pos")), raw (ampParamID (a, "mic2Dist")),
+                     raw (ampParamID (a, "mic2Speaker")), raw (ampParamID (a, "mic2Level")), raw (ampParamID (a, "mic2Phase")),
+                     raw (ampParamID (a, "roomLevel")) };
 
     for (auto& f : irActive) f = false;
 
@@ -544,6 +547,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout EmberAmpProcessor::createLay
                          AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 30.0f)) + " cm"; })
                                                         .withValueFromStringFunction ([] (const String& t) { return t.retainCharacters ("0123456789.").getFloatValue() / 30.0f; })));
         p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ampParamID (a, "micSpeaker"), 1 }, n + "Miked Speaker", 1, 4, 1));
+        // a second close mic (4x12 cabs only) and a room mic (added in 1.4.20: version-2 IDs keep the host order stable)
+        p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { ampParamID (a, "mic2On"), 2 }, n + "Mic 2 On", false));
+        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ampParamID (a, "mic2"), 2 }, n + "Mic 2", micNames(), 2));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ampParamID (a, "mic2Pos"), 2 }, n + "Mic 2 Position", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f,
+                         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                         { return v < 0.12f ? String ("Cap") : v > 0.88f ? String ("Edge") : String (roundToInt (v * 100.0f)) + "%"; })));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ampParamID (a, "mic2Dist"), 2 }, n + "Mic 2 Distance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.15f,
+                         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 30.0f)) + " cm"; })
+                                                        .withValueFromStringFunction ([] (const String& t) { return t.retainCharacters ("0123456789.").getFloatValue() / 30.0f; })));
+        p.push_back (std::make_unique<AudioParameterInt>   (ParameterID { ampParamID (a, "mic2Speaker"), 2 }, n + "Mic 2 Speaker", 1, 4, 2));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ampParamID (a, "mic2Level"), 2 }, n + "Mic 2 Level", NormalisableRange<float> (-24.0f, 6.0f, 0.1f), 0.0f, dBA));
+        p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { ampParamID (a, "mic2Phase"), 2 }, n + "Mic 2 Phase Flip", false));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ampParamID (a, "roomLevel"), 2 }, n + "Room Mic", NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -60.0f,
+                         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return v <= -59.9f ? String ("Off") : String (v, 1) + " dB"; })
+                                                        .withValueFromStringFunction ([] (const String& t) { return t.containsIgnoreCase ("off") ? -60.0f : t.getFloatValue(); })));
         if (a != clean)   // Distortion has always had Drive; Crunch and Solo got it in 1.2 (starts at 0 = as before)
             p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ampParamID (a, "drive"), 1 }, n + "Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f),
                                                                 a == distortion ? 0.5f : 0.0f, pct));
@@ -732,10 +750,23 @@ void EmberAmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     for (auto* b : { &tight, &preEmphasis, &postVoicing, &postLows, &chunk, &fizz, &splitLp1, &splitLp2, &splitPost, &dynSmooth, &bass, &mid, &treble, &presence,
                      &cabHp, &cabLowRes, &cabScoop, &cabComb, &cabBite, &cabLp1, &cabLp2, &depth,
-                     &micA, &micB, &micPosShelf, &micDistLow, &micDistHigh, &micSpkLow, &micSpkPeak, &micPosPeak, &micPosLowMid, &widthHp })
+                     &widthHp, &roomHp, &roomLp })
         b->reset();
-    std::fill (reflBuf.begin(), reflBuf.end(), 0.0f);
-    reflPos = 0;
+    mic1.reset();
+    mic2.reset();
+    // mic 2 and the room mic: faders, the room's reflection taps (sized for this sample rate), its filters
+    for (auto* sv : { &mic2Gain, &roomGain }) { sv->reset (sampleRate, 0.03); sv->setCurrentAndTargetValue (0.0f); }
+    std::fill (mic2Align.begin(), mic2Align.end(), 0.0f);
+    mic2AlignPos = 0;
+    roomBuf.assign ((size_t) juce::nextPowerOfTwo ((int) (0.045 * sampleRate) + 2), 0.0f);
+    roomPos = 0;
+    roomTone = 0.0f;
+    {
+        const float tapMs[6] = { 7.9f, 12.7f, 17.3f, 23.1f, 29.9f, 38.3f };
+        for (int t = 0; t < 6; ++t) roomTap[t] = juce::roundToInt (tapMs[t] * 0.001 * sampleRate);
+        roomHp.set (Coeffs::makeHighPass ((float) sampleRate, 110.0f, 0.7f));
+        roomLp.set (Coeffs::makeLowPass  ((float) sampleRate, juce::jmin (5500.0f, 0.45f * (float) sampleRate), 0.7f));
+    }
 
     activeAmp = getSelectedAmp();
     setAmpVoicing (activeAmp);
@@ -840,35 +871,42 @@ void EmberAmpProcessor::updateCabMic (int amp, bool force)
         cabLp1.set    (Coeffs::makeLowPass    (sr, juce::jmin (c.lp1Hz, 0.45f * sr), c.lp1Q));
         cabLp2.set    (Coeffs::makeLowPass    (sr, juce::jmin (c.lp2Hz, 0.45f * sr), c.lp2Q));
     }
-    if (force || micV != lastMic)
+    updateMic (mic1, cabV, micV, posV, distV, k.micSpeaker->load(), cabChanged, force);
+    updateMic (mic2, cabV, k.mic2->load(), k.mic2Pos->load(), k.mic2Dist->load(), k.mic2Speaker->load(), cabChanged, force);
+}
+
+void EmberAmpProcessor::updateMic (MicFilters& m, float cabV, float micV, float posV, float distV, float spkRaw, bool cabChanged, bool force)
+{
+    const auto sr = getSampleRate() > 0 ? (float) getSampleRate() : 44100.0f;
+    if (force || micV != m.lastMic)
     {
-        lastMic = micV;
+        m.lastMic = micV;
         switch (juce::roundToInt (micV))
         {
             case 1:  // ribbon: warm and smooth, rolled-off top
-                micA.set (Coeffs::makeLowShelf  (sr, 150.0f, 0.7f, dB (2.0f)));
-                micB.set (Coeffs::makeHighShelf (sr, 3500.0f, 0.6f, dB (-5.0f)));
+                m.a.set (Coeffs::makeLowShelf  (sr, 150.0f, 0.7f, dB (2.0f)));
+                m.b.set (Coeffs::makeHighShelf (sr, 3500.0f, 0.6f, dB (-5.0f)));
                 break;
             case 2:  // condenser: open, detailed top, a touch less low-mid
-                micA.set (Coeffs::makeHighShelf  (sr, 6000.0f, 0.7f, dB (3.0f)));
-                micB.set (Coeffs::makePeakFilter (sr, 220.0f, 0.8f, dB (-1.5f)));
+                m.a.set (Coeffs::makeHighShelf  (sr, 6000.0f, 0.7f, dB (3.0f)));
+                m.b.set (Coeffs::makePeakFilter (sr, 220.0f, 0.8f, dB (-1.5f)));
                 break;
             case 3:  // large dynamic: thicker low-mids, slightly softer fizz
-                micA.set (Coeffs::makePeakFilter (sr, 250.0f, 0.9f, dB (2.0f)));
-                micB.set (Coeffs::makeHighShelf  (sr, 7000.0f, 0.7f, dB (-2.0f)));
+                m.a.set (Coeffs::makePeakFilter (sr, 250.0f, 0.9f, dB (2.0f)));
+                m.b.set (Coeffs::makeHighShelf  (sr, 7000.0f, 0.7f, dB (-2.0f)));
                 break;
             default: // dynamic: the reference the built-in cabs were voiced with
-                micA.set (Coeffs::makePeakFilter (sr, 1000.0f, 0.7f, 1.0f));
-                micB.set (Coeffs::makePeakFilter (sr, 1000.0f, 0.7f, 1.0f));
+                m.a.set (Coeffs::makePeakFilter (sr, 1000.0f, 0.7f, 1.0f));
+                m.b.set (Coeffs::makePeakFilter (sr, 1000.0f, 0.7f, 1.0f));
                 break;
         }
     }
     // which speaker: no two speakers in a cab sound quite the same; the bottom row couples with the floor
     const int nSpk = speakersInCab (juce::roundToInt (cabV));
-    const float spkV = (float) juce::jlimit (1, nSpk, juce::roundToInt (k.micSpeaker->load()));
-    if (force || spkV != lastMicSpeaker || cabChanged)
+    const float spkV = (float) juce::jlimit (1, nSpk, juce::roundToInt (spkRaw));
+    if (force || spkV != m.lastSpk || cabChanged)
     {
-        lastMicSpeaker = spkV;
+        m.lastSpk = spkV;
         float lowDb = 0.0f, peakHz = 2800.0f, peakDb = 0.0f;
         switch ((int) spkV)
         {
@@ -877,26 +915,26 @@ void EmberAmpProcessor::updateCabMic (int amp, bool force)
             case 4:  lowDb = 2.5f;     peakHz = 2000.0f; peakDb = 2.0f;  break;  // bottom: fuller, more bark
             default: break;                                                      // speaker 1: the reference
         }
-        micSpkLow.set  (Coeffs::makeLowShelf   (sr, 120.0f, 0.7f, dB (lowDb)));
-        micSpkPeak.set (Coeffs::makePeakFilter (sr, peakHz, 1.2f, dB (peakDb)));
+        m.spkLow.set  (Coeffs::makeLowShelf   (sr, 120.0f, 0.7f, dB (lowDb)));
+        m.spkPeak.set (Coeffs::makePeakFilter (sr, peakHz, 1.2f, dB (peakDb)));
     }
-    if (force || posV != lastMicPos)
+    if (force || posV != m.lastPos)
     {
-        lastMicPos = posV;
+        m.lastPos = posV;
         // neutral at 35%: toward the cap = brighter, more bite; toward the edge = darker, warmer
-        micPosShelf.set  (Coeffs::makeHighShelf  (sr, 2500.0f, 0.6f, dB ((0.35f - posV) * 16.0f)));
-        micPosPeak.set   (Coeffs::makePeakFilter (sr, 4200.0f, 1.0f, dB ((0.35f - posV) * 8.0f)));
-        micPosLowMid.set (Coeffs::makePeakFilter (sr, 320.0f, 0.8f, dB ((posV - 0.35f) * 5.0f)));
+        m.posShelf.set  (Coeffs::makeHighShelf  (sr, 2500.0f, 0.6f, dB ((0.35f - posV) * 16.0f)));
+        m.posPeak.set   (Coeffs::makePeakFilter (sr, 4200.0f, 1.0f, dB ((0.35f - posV) * 8.0f)));
+        m.posLowMid.set (Coeffs::makePeakFilter (sr, 320.0f, 0.8f, dB ((posV - 0.35f) * 5.0f)));
     }
-    if (force || distV != lastMicDist)
+    if (force || distV != m.lastDist)
     {
-        lastMicDist = distV;
+        m.lastDist = distV;
         const float far = juce::jmax (0.0f, distV - 0.15f) / 0.85f;                                  // neutral at 15% (4.5 cm)
         // close = proximity bass; far = thinner, darker, and more of the room
-        micDistLow.set  (Coeffs::makeLowShelf  (sr, 160.0f, 0.7f, dB ((0.15f - distV) * 13.0f)));
-        micDistHigh.set (Coeffs::makeHighShelf (sr, 6000.0f, 0.7f, dB (-9.0f * far)));
-        reflGain  = 0.6f * far;
-        reflDelay = juce::jmin ((float) reflBuf.size() - 2.0f, (0.0006f + 0.0024f * distV) * sr);
+        m.distLow.set  (Coeffs::makeLowShelf  (sr, 160.0f, 0.7f, dB ((0.15f - distV) * 13.0f)));
+        m.distHigh.set (Coeffs::makeHighShelf (sr, 6000.0f, 0.7f, dB (-9.0f * far)));
+        m.reflGain  = 0.6f * far;
+        m.reflDelay = juce::jmin ((float) m.refl.size() - 2.0f, (0.0006f + 0.0024f * distV) * sr);
     }
 }
 
@@ -1066,9 +1104,15 @@ void EmberAmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             activeAmp = want;
             for (auto* b : { &tight, &preEmphasis, &postVoicing, &postLows, &chunk, &fizz, &splitLp1, &splitLp2, &splitPost, &dynSmooth, &bass, &mid, &treble, &presence,
                              &cabHp, &cabLowRes, &cabScoop, &cabComb, &cabBite, &cabLp1, &cabLp2, &depth,
-                             &micA, &micB, &micPosShelf, &micDistLow, &micDistHigh, &micSpkLow, &micSpkPeak, &micPosPeak, &micPosLowMid })
+                             &roomHp, &roomLp })
                 b->reset();
-            std::fill (reflBuf.begin(), reflBuf.end(), 0.0f);
+            mic1.reset();
+            mic2.reset();
+            std::fill (mic2Align.begin(), mic2Align.end(), 0.0f);
+            std::fill (roomBuf.begin(), roomBuf.end(), 0.0f);
+            roomTone = 0.0f;
+            mic2Gain.setCurrentAndTargetValue (0.0f);
+            roomGain.setCurrentAndTargetValue (0.0f);
             setAmpVoicing (activeAmp);
             const auto& v = voicings[activeAmp];
             driveGain.setCurrentAndTargetValue (dB (juce::jmap (knobs[activeAmp].gain->load(), v.gainMinDb, v.gainMaxDb)));
@@ -1320,18 +1364,72 @@ void EmberAmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             irConvolution[(size_t) amp].process (juce::dsp::ProcessContextReplacing<float> (monoBlock));
         else
         {
-            const int rbMask = (int) reflBuf.size() - 1;
-            const int rd = juce::jlimit (1, rbMask - 1, juce::roundToInt (reflDelay));
+            auto closeMic = [] (MicFilters& m, float y, int rd)
+            {
+                const int mask = (int) m.refl.size() - 1;
+                y = m.distHigh.process (m.distLow.process (m.posShelf.process (m.b.process (m.a.process (y)))));
+                y = m.spkPeak.process (m.spkLow.process (y));
+                y = m.posLowMid.process (m.posPeak.process (y));
+                m.refl[(size_t) m.reflPos] = y;
+                if (m.reflGain > 0.0f)
+                    y += m.reflGain * m.refl[(size_t) ((m.reflPos - rd) & mask)];
+                m.reflPos = (m.reflPos + 1) & mask;
+                return y;
+            };
+            auto reflTap = [] (const MicFilters& m) { const int mask = (int) m.refl.size() - 1; return juce::jlimit (1, mask - 1, juce::roundToInt (m.reflDelay)); };
+            const int rd1 = reflTap (mic1), rd2 = reflTap (mic2);
+
+            // mic 2: 4x12 cabs only; it blends with mic 1 at equal loudness (level = how much of it)
+            const bool fourByTwelve = speakersInCab (juce::roundToInt (k.cabModel->load())) == 4;
+            const float g2 = (k.mic2On->load() > 0.5f && fourByTwelve) ? dB (k.mic2Level->load()) : 0.0f;
+            if (g2 > 0.0f && mic2Gain.getCurrentValue() <= 0.0f && ! mic2Gain.isSmoothing())
+            {
+                mic2.reset();                                                    // starting from silence: no stale filter state
+                std::fill (mic2Align.begin(), mic2Align.end(), 0.0f);
+            }
+            mic2Gain.setTargetValue (g2);
+            const bool useMic2 = g2 > 0.0f || mic2Gain.isSmoothing() || mic2Gain.getCurrentValue() > 0.0f;
+            const float polarity = k.mic2Phase->load() > 0.5f ? -1.0f : 1.0f;
+            // further back than mic 1 = it hears the speaker later (30 cm of distance is about 0.87 ms)
+            const int alignMask = (int) mic2Align.size() - 1;
+            const int lag = juce::jlimit (0, alignMask - 1, juce::roundToInt ((k.mic2Dist->load() - k.micDist->load()) * 0.30f / 343.0f * (float) getSampleRate()));
+
+            // room mic: hears the cab itself (not the close mics), through a handful of early reflections
+            const float rl = k.roomLevel->load();
+            const float gr = rl > -59.9f ? dB (rl) : 0.0f;
+            if (gr > 0.0f && roomGain.getCurrentValue() <= 0.0f && ! roomGain.isSmoothing())
+            {
+                roomHp.reset(); roomLp.reset();
+                std::fill (roomBuf.begin(), roomBuf.end(), 0.0f);
+                roomTone = 0.0f;
+            }
+            roomGain.setTargetValue (gr);
+            const bool useRoom = (gr > 0.0f || roomGain.isSmoothing() || roomGain.getCurrentValue() > 0.0f) && ! roomBuf.empty();
+            const int roomMask = (int) roomBuf.size() - 1;
+            static constexpr float tapGain[6] = { 0.62f, -0.5f, 0.44f, -0.36f, 0.3f, -0.24f };
+
             for (int i = 0; i < n; ++i)
             {
-                float y = cabLp2.process (cabLp1.process (cabBite.process (cabComb.process (cabScoop.process (cabLowRes.process (cabHp.process (x[i])))))));
-                y = micDistHigh.process (micDistLow.process (micPosShelf.process (micB.process (micA.process (y)))));
-                y = micSpkPeak.process (micSpkLow.process (y));
-                y = micPosLowMid.process (micPosPeak.process (y));
-                reflBuf[(size_t) reflPos] = y;
-                if (reflGain > 0.0f)
-                    y += reflGain * reflBuf[(size_t) ((reflPos - rd) & rbMask)];
-                reflPos = (reflPos + 1) & rbMask;
+                const float yc = cabLp2.process (cabLp1.process (cabBite.process (cabComb.process (cabScoop.process (cabLowRes.process (cabHp.process (x[i])))))));
+                float y = closeMic (mic1, yc, rd1);
+                if (useMic2)
+                {
+                    mic2Align[(size_t) mic2AlignPos] = polarity * closeMic (mic2, yc, rd2);
+                    const float y2 = mic2Align[(size_t) ((mic2AlignPos - lag) & alignMask)];
+                    mic2AlignPos = (mic2AlignPos + 1) & alignMask;
+                    const float g = mic2Gain.getNextValue();
+                    y = (y + g * y2) / (1.0f + g);
+                }
+                if (useRoom)
+                {
+                    roomBuf[(size_t) roomPos] = roomLp.process (roomHp.process (yc));
+                    float e = 0.0f;
+                    for (int t = 0; t < 6; ++t)
+                        e += tapGain[t] * roomBuf[(size_t) ((roomPos - roomTap[t]) & roomMask)];
+                    roomPos = (roomPos + 1) & roomMask;
+                    roomTone += 0.45f * (e - roomTone);                          // the room is softer than the close mics
+                    y += roomGain.getNextValue() * 0.4f * roomTone;                 // scaled so -12 dB of room sits under the close mics
+                }
                 x[i] = y;
             }
         }
@@ -1561,6 +1659,8 @@ void EmberAmpProcessor::setCurrentProgram (int index)
         set (ampParamID (f.amp, "micPos"), cs.pos);
         set (ampParamID (f.amp, "micDist"), cs.dist);
         set (ampParamID (f.amp, "micSpeaker"), 1.0f);
+        set (ampParamID (f.amp, "mic2On"), 0.0f);
+        set (ampParamID (f.amp, "roomLevel"), -60.0f);
     }
     set (ampParamID (f.amp, "sustain"), f.ampSustain);
     if (f.amp != clean) set (ampParamID (f.amp, "drive"), f.ampDrive);
@@ -1646,6 +1746,8 @@ bool EmberAmpProcessor::loadUserPreset (const juce::File& file)
             const auto child = state.getChildWithProperty ("id", param->getParameterID());
             if (child.isValid())
                 param->setValueNotifyingHost (param->convertTo0to1 ((float) child.getProperty ("value")));
+            else
+                param->setValueNotifyingHost (param->getDefaultValue());
         }
 
     restoreIRsFrom (state);

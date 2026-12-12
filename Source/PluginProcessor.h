@@ -192,7 +192,11 @@ private:
                       std::atomic<float>* cab; std::atomic<float>* sustain;
                       std::atomic<float>* drive;     // drive: Crunch, Distortion, Solo (nullptr on Clean)
                       std::atomic<float>* cabModel; std::atomic<float>* mic; std::atomic<float>* micPos; std::atomic<float>* micDist;
-                      std::atomic<float>* micSpeaker; };
+                      std::atomic<float>* micSpeaker;
+                      // second close mic (4x12 cabs only) and the room mic
+                      std::atomic<float>* mic2On; std::atomic<float>* mic2; std::atomic<float>* mic2Pos; std::atomic<float>* mic2Dist;
+                      std::atomic<float>* mic2Speaker; std::atomic<float>* mic2Level; std::atomic<float>* mic2Phase;
+                      std::atomic<float>* roomLevel; };
 
     void updateFilters (int amp);
     void setAmpVoicing (int amp);
@@ -249,18 +253,38 @@ private:
     Biquad bass, mid, treble, presence;           // tone stack
     Biquad cabHp, cabLowRes, cabScoop, cabComb, cabBite, cabLp1, cabLp2; // per-amp built-in cab
     Biquad depth;                                 // post-cab low resonance
-    Biquad micA, micB, micPosShelf, micDistLow, micDistHigh;   // the mic: its type, where it points, how far back
-    Biquad micSpkLow, micSpkPeak;                              // which speaker in the cab is miked
-    Biquad micPosPeak, micPosLowMid;                           // mic position: presence bite at the centre, warmth at the edge
+    // a close mic on the cab: its type, which speaker, where it points, how far back (+ a short floor reflection when far)
+    struct MicFilters
+    {
+        Biquad a, b, posShelf, distLow, distHigh;   // type, position, distance
+        Biquad spkLow, spkPeak;                     // which speaker in the cab is miked
+        Biquad posPeak, posLowMid;                  // position: presence bite at the centre, warmth at the edge
+        std::vector<float> refl = std::vector<float> (2048, 0.0f);
+        int reflPos = 0;
+        float reflGain = 0.0f, reflDelay = 0.0f;
+        float lastMic = -1.0f, lastPos = -1.0f, lastDist = -1.0f, lastSpk = -1.0f;
+        void reset()
+        {
+            for (auto* f : { &a, &b, &posShelf, &distLow, &distHigh, &spkLow, &spkPeak, &posPeak, &posLowMid }) f->reset();
+            std::fill (refl.begin(), refl.end(), 0.0f);
+            reflPos = 0;
+        }
+    };
+    MicFilters mic1, mic2;
+    void updateMic (MicFilters&, float cabV, float micV, float posV, float distV, float spkRaw, bool cabChanged, bool force);
+    // mic 2 (4x12 cabs only) and the room mic: both fade in / out, and cost nothing while off
+    juce::SmoothedValue<float> mic2Gain, roomGain;
+    std::vector<float> mic2Align = std::vector<float> (512, 0.0f);   // mic 2 further back hears the speaker a little later
+    int mic2AlignPos = 0;
+    Biquad roomHp, roomLp;
+    std::vector<float> roomBuf;
+    int roomPos = 0, roomTap[6] = {};
+    float roomTone = 0.0f;
     // stereo mode: a mono-compatible width (side = decorrelated copy, added to L and subtracted from R)
     Biquad widthHp;
     float widthAp[4] = {}, widthApPrev[4] = {};
     juce::SmoothedValue<float> stereoWidth;
-    float lastMicSpeaker = -1.0f;
-    std::vector<float> reflBuf = std::vector<float> (2048, 0.0f);   // far mic: a short reflection off the floor/room
-    int reflPos = 0;
-    float reflGain = 0.0f, reflDelay = 0.0f;
-    float lastCabModel = -1.0f, lastMic = -1.0f, lastMicPos = -1.0f, lastMicDist = -1.0f;
+    float lastCabModel = -1.0f;
     void updateCabMic (int amp, bool force);
 
     // post EQ (after the amp and cab): low cut, 4 semi-parametric bands, high cut
